@@ -20,7 +20,7 @@ private fun metric(name: String, vararg pairs: Pair<String, String>): Labels =
 private fun Labels.render(): String = joinToString(",") { "${it.name}=${it.value}" }
 
 
-internal fun demo() {
+internal suspend fun demo() {
     val dir = Path("demo-data")
 
     // Сценарий рассказывает историю по шагам, поэтому он обязан начинаться с
@@ -39,7 +39,7 @@ internal fun demo() {
     print(output)
 }
 
-internal fun runDemo(dir: Path, out: Appendable) {
+internal suspend fun runDemo(dir: Path, out: Appendable) {
     var db = DefaultTSDB(dir)
     val hook = Thread { runCatching { db.close() } }
     Runtime.getRuntime().addShutdownHook(hook)

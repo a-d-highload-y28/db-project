@@ -35,6 +35,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor:${coroutinesVersion}")
 
     implementation(project(":storage-component"))
+
+    implementation(project(":application-component"))
 }
 
 kotlin {

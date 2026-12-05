@@ -1,3 +1,4 @@
+
 package org.pirsbd.tsdb
 
 import org.pirsbd.tsdb.TestLabels.drain
@@ -17,7 +18,7 @@ class DeleteAcrossFlushTest {
 
     private fun tempDir(): Path = Files.createTempDirectory("tsdb-delete")
 
-    private fun DefaultTSDB.fill(name: String, timestamps: LongRange) {
+    private suspend fun DefaultTSDB.fill(name: String, timestamps: LongRange) {
         appender().use { appender ->
             for (t in timestamps) appender.add(metric(name), t, t.toDouble())
             appender.commit()

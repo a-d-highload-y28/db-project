@@ -1,24 +1,24 @@
-package org.pirsbd.tsdb.web.service
+package db.provider
 
 import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
 import org.pirsbd.tsdb.api.TSDB
-import org.pirsbd.tsdb.api.impl.DefaultTSDB
 import org.pirsbd.tsdb.web.service.configuration.TsdbConfig
 import org.springframework.beans.factory.config.ConfigurableBeanFactory
 import org.springframework.context.annotation.Scope
-import org.springframework.stereotype.Component
+import org.springframework.stereotype.Service
 import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
-@Component
-@Scope(ConfigurableBeanFactory.SCOPE_SINGLETON)
-class DbProvider(private val config: TsdbConfig) {
+@Service
+@Scope(value = ConfigurableBeanFactory.SCOPE_SINGLETON)
+class DefaultDbInstanceProvider(val config: TsdbConfig) : DbInstanceProvider {
     private lateinit var database: TSDB
 
-    val db: TSDB
+
+    override val db: TSDB
         get() = database
 
     @PostConstruct
@@ -39,3 +39,4 @@ class DbProvider(private val config: TsdbConfig) {
         }
     }
 }
+

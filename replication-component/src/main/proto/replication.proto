@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+option java_package = "org.pirsbd.tsdb.replication";
+option java_multiple_files = true;
+
+service ReplicationService {
+  rpc Stream (stream ReplicationRequest) returns (stream ReplicationResponse);
+}
+
+message ReplicationRequest {
+  oneof request {
+    ReplicaEntryRequest entry = 1;
+    ReplicaAck ack = 2;
+  }
+}
+
+message ReplicaEntryRequest {
+  int64 request_lsn = 1;
+}
+
+message ReplicationResponse {
+  oneof response {
+    WalEntry entry = 1;
+    PrimaryLsnNotify lsn_notify = 2;
+  }
+}
+
+message PrimaryLsnNotify {
+  int64 max_lsn = 1;
+}
+
+
+message WalEntry {
+  oneof entry {
+    SeriesEntry series = 1;
+    SampleEntry sample = 2;
+    TombstoneEntry tombstone = 3;
+  }
+
+  int64 lsn = 4;
+
+  message SeriesEntry {
+    int64 ref = 1;
+    repeated string labels = 2;
+  }
+
+  message SampleEntry {
+    int64 series_ref = 1;
+    int64 timestamp = 2;
+    double value = 3;
+  }
+
+  message TombstoneEntry {
+    int64 series_ref = 1;
+    int64 from = 2;
+    int64 to = 3;
+  }
+}
+
+message ReplicaAck {
+  int64 acked_lsn = 1;
+}

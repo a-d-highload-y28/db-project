@@ -6,6 +6,7 @@ import org.pirsbd.tsdb.api.Matcher
 import org.pirsbd.tsdb.api.TimeRange
 import org.pirsbd.tsdb.chunks.ChunkRef
 import org.pirsbd.tsdb.index.SeriesChunkMeta
+import org.pirsbd.tsdb.index.SeriesRef
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import kotlin.collections.iterator
@@ -198,6 +199,23 @@ internal class IndexContents(
         val lists = ArrayList<List<Int>>(matchers.size)
         for (matcher in matchers) {
             val equals = matcher as Matcher.Equals
+            val offset = postingsOffsets[Label(equals.name, equals.value)] ?: return emptyList()
+            lists.add(readPostings(offset))
+        }
+
+        val shortest = lists.minBy { it.size }
+        return shortest.filter { candidate ->
+            lists.all { it === shortest || it.binarySearch(candidate) >= 0 }
+        }
+    }
+
+    fun lookup(refs: List<SeriesRef>): List<Int> {
+        if (refs.isEmpty()) {
+            return emptyList()
+        }
+
+        val lists = ArrayList<List<Int>>(refs.size)
+        for (ref in refs) {
             val offset = postingsOffsets[Label(equals.name, equals.value)] ?: return emptyList()
             lists.add(readPostings(offset))
         }

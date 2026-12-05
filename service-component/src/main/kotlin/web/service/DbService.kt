@@ -1,5 +1,6 @@
 package org.pirsbd.tsdb.web.service
 
+import db.provider.DbInstanceProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.pirsbd.tsdb.api.Labels
@@ -21,7 +22,7 @@ interface DbService {
 @Component
 @Scope(ConfigurableBeanFactory.SCOPE_SINGLETON)
 class TsdbDbService(
-    private val dbProvider: DbProvider
+    private val dbProvider: DbInstanceProvider
 ) : DbService {
     override suspend fun insert(
         labels: List<Label>,

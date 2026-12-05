@@ -3,6 +3,11 @@ package org.pirsbd.tsdb.api.impl
 import org.pirsbd.tsdb.api.Appender
 import org.pirsbd.tsdb.api.Labels
 import org.pirsbd.tsdb.head.Head
+import org.pirsbd.tsdb.index.SeriesRef
+import org.pirsbd.tsdb.wal.mem.MemoryWal
+import org.pirsbd.tsdb.wal.mem.SampleEntry
+import org.pirsbd.tsdb.wal.mem.SamplePayload
+import org.pirsbd.tsdb.wal.mem.SeriesPayload
 
 /**
  * Буферизует батч и применяет его одним commit().
@@ -12,6 +17,7 @@ import org.pirsbd.tsdb.head.Head
  */
 internal class HeadAppender(
     private val head: Head,
+    private val wal: MemoryWal,
     private val afterCommit: () -> Unit,
 ) : Appender {
 
@@ -27,8 +33,35 @@ internal class HeadAppender(
         pending.add(Pending(labels, timestamp, value))
     }
 
-    override fun commit() {
-        for (sample in pending) head.append(sample.labels, sample.timestamp, sample.value)
+    //TODO: to replicating appender
+    override fun add(ref: SeriesRef, timestamp: Long, value: Double) {
+        head.append(ref, timestamp, value) //TODO: batching
+    }
+
+    //TODO: to replicating appender
+    override fun add(ref: SeriesRef, labels: Labels) {
+        head.append(ref, labels)
+    }
+
+    override suspend fun commit() {
+        for (sample in pending) {
+            val series = head.append(sample.labels)
+
+            if (!series.existing)
+                wal.enqueue(SeriesPayload(sample.labels, series.ref), onProcess = { entry, lsn -> })
+
+            wal.enqueue(
+                SamplePayload(
+                    listOf(
+                        SampleEntry(series.ref, sample.timestamp, sample.value)
+                    )
+                ),
+                onProcess = { entry, lsn ->
+                    head.append(sample.labels, sample.timestamp, sample.value)
+                }
+            )
+        }
+
         pending.clear()
         afterCommit()
     }

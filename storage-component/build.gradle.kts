@@ -7,6 +7,9 @@ plugins {
 group = "org.pirsbd.tsdb"
 version = "1.0-SNAPSHOT"
 
+val coroutinesVersion = "1.10.2"
+
+
 repositories {
     mavenCentral()
 }
@@ -14,6 +17,10 @@ repositories {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     testImplementation(kotlin("test"))
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:${coroutinesVersion}")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor:${coroutinesVersion}")
+    implementation(project(":application-component"))
 }
 
 kotlin {

@@ -5,6 +5,8 @@ import org.pirsbd.tsdb.api.Matcher
 import org.pirsbd.tsdb.api.SeriesSet
 import org.pirsbd.tsdb.api.TimeRange
 import org.pirsbd.tsdb.api.impl.SortedMapSeriesSet
+import org.pirsbd.tsdb.head.models.EmptySeriesAppendResult
+import org.pirsbd.tsdb.index.SeriesRef
 import java.util.concurrent.locks.ReadWriteLock
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.atomics.AtomicLong
@@ -53,6 +55,30 @@ class MemoryHead(stripeSize: Int = 16) : Head {
         }
     }
 
+    override fun append(labels: Labels) : EmptySeriesAppendResult {
+        lock.readLock().withLock {
+            check(!isClosed) { "head is closed" }
+            return chunk.appendSeries(labels)
+        }
+    }
+
+    override fun append(
+        ref: SeriesRef,
+        labels: Labels
+    ) {
+        lock.readLock().withLock {
+            check(!isClosed) { "head is closed" }
+            return chunk.appendSeries(labels, ref)
+        }
+    }
+
+    override fun append(ref: SeriesRef, timestamp: Long, value: Double) {
+        lock.readLock().withLock {
+            check(!isClosed) { "head is closed" }
+
+        }
+    }
+
     override fun select(range: TimeRange, matchers: List<Matcher>): SeriesSet {
         val result = lock.readLock().withLock { chunk.query(matchers, range) }
         return SortedMapSeriesSet(result)
@@ -62,6 +88,13 @@ class MemoryHead(stripeSize: Int = 16) : Head {
         lock.readLock().withLock {
             check(!isClosed) { "head is closed" }
             chunk.delete(matchers, range)
+        }
+    }
+
+    override fun delete(range: TimeRange, ref: SeriesRef) {
+        lock.readLock().withLock {
+            check(!isClosed) { "head is closed" }
+            chunk.delete(ref, range)
         }
     }
 

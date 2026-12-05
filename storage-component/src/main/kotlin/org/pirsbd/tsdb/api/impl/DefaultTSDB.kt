@@ -10,8 +10,10 @@ import org.pirsbd.tsdb.api.TSDB
 import org.pirsbd.tsdb.api.TSDBConfig
 import org.pirsbd.tsdb.api.TimeRange
 import org.pirsbd.tsdb.head.MemoryHead
+import org.pirsbd.tsdb.index.SeriesRef
 import org.pirsbd.tsdb.storage.FileStorage
 import org.pirsbd.tsdb.storage.codec.Tombstone
+import org.pirsbd.tsdb.wal.mem.MemoryWal
 import java.nio.file.Path
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.withLock
@@ -23,6 +25,7 @@ class DefaultTSDB(
 
     private val head = MemoryHead(config.stripeSize)
     private val storage = FileStorage(dir)
+    private val wal = MemoryWal()
 
     /**
      * Один лок на уровне БД поверх flush, delete и выбора источников.
@@ -36,7 +39,7 @@ class DefaultTSDB(
      */
     private val dbLock = ReentrantReadWriteLock()
 
-    override fun appender(): Appender = HeadAppender(head) { maybeAutoFlush() }
+    override fun appender(): Appender = HeadAppender(head, wal) { maybeAutoFlush() }
 
     override fun querier(range: TimeRange): Querier = DefaultQuerier(range, ::selectAtomically)
 
@@ -76,6 +79,10 @@ class DefaultTSDB(
         for (block in blocks) {
             block.addTombstones(block.offsetsOf(matchers).map { Tombstone(it, range) })
         }
+    }
+
+    override fun delete(ref: SeriesRef, range: TimeRange) {
+        TODO("Not yet implemented")
     }
 
     /**
