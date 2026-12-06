@@ -1,6 +1,11 @@
 server:
   port: ${SERVER_PORT:8080}
 
+spring:
+  grpc:
+    server:
+      port: 9090
+
 tsdb:
   config:
     directory: ${DB_DIRECTORY:/var/lib/tsdb}

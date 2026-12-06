@@ -1,5 +1,6 @@
 package org.pirsbd.tsdb
 
+import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -7,7 +8,7 @@ import kotlin.test.assertTrue
 class DemoScenarioTest {
 
     @Test
-    fun `the demo scenario runs end to end and reports both sources`() {
+    fun `the demo scenario runs end to end and reports both sources`() = runBlocking {
         val output = StringBuilder()
 
         runDemo(Files.createTempDirectory("tsdb-demo"), output)
@@ -26,7 +27,7 @@ class DemoScenarioTest {
     }
 
     @Test
-    fun `the demo leaves a readable block behind`() {
+    fun `the demo leaves a readable block behind`() = runBlocking {
         val dir = Files.createTempDirectory("tsdb-demo")
 
         runDemo(dir, StringBuilder())

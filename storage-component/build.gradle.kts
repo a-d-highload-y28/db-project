@@ -1,26 +1,27 @@
+import org.springframework.boot.gradle.plugin.SpringBootPlugin
+
 plugins {
     kotlin("jvm")
-    kotlin("plugin.serialization") version "2.4.10"
+    kotlin("plugin.serialization")
+    `java-library`
     application
 }
 
 group = "org.pirsbd.tsdb"
 version = "1.0-SNAPSHOT"
 
-val coroutinesVersion = "1.10.2"
-
-
 repositories {
     mavenCentral()
 }
 
 dependencies {
+    api(project(":application-component"))
+    implementation(platform(SpringBootPlugin.BOM_COORDINATES))
+    implementation("org.springframework:spring-context")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    testImplementation(kotlin("test"))
-
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:${coroutinesVersion}")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor:${coroutinesVersion}")
-    implementation(project(":application-component"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core")
+    testImplementation(kotlin("test-junit5"))
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 kotlin {

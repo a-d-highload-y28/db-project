@@ -9,7 +9,6 @@ import org.pirsbd.tsdb.head.memseries.MemorySeries
 import org.pirsbd.tsdb.head.models.EmptySeriesAppendResult
 import org.pirsbd.tsdb.head.stripe.Stripe
 import org.pirsbd.tsdb.index.SeriesRef
-import sun.jvm.hotspot.oops.CellTypeState.ref
 import java.util.TreeMap
 
 internal class MemoryChunk(stripeSize: Int) {
@@ -52,9 +51,13 @@ internal class MemoryChunk(stripeSize: Int) {
         val ref = SeriesRef(sequence.getId())
         val series = MemorySeries(ref, labels)
 
-        val appended = stripe.appendSeriesOrGet(series, ref) ?: return EmptySeriesAppendResult(ref, false)
+        val raced = stripe.appendSeriesOrGet(series, ref)
+        if (raced != null) {
+            return EmptySeriesAppendResult(raced.ref, existing = true)
+        }
 
-        return EmptySeriesAppendResult(appended.ref, true)
+        postingList.append(labels, ref)
+        return EmptySeriesAppendResult(ref, existing = false)
     }
 
     fun seriesCount(): Int = postingList.query(emptyList()).size

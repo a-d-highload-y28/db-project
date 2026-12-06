@@ -13,6 +13,7 @@ import org.pirsbd.tsdb.head.MemoryHead
 import org.pirsbd.tsdb.index.SeriesRef
 import org.pirsbd.tsdb.storage.FileStorage
 import org.pirsbd.tsdb.storage.codec.Tombstone
+import org.pirsbd.tsdb.wal.Wal
 import org.pirsbd.tsdb.wal.mem.MemoryWal
 import java.nio.file.Path
 import java.util.concurrent.locks.ReentrantReadWriteLock
@@ -21,11 +22,11 @@ import kotlin.concurrent.withLock
 class DefaultTSDB(
     dir: Path,
     private val config: TSDBConfig = TSDBConfig(),
+    private val wal: Wal = MemoryWal(),
 ) : TSDB {
 
     private val head = MemoryHead(config.stripeSize)
     private val storage = FileStorage(dir)
-    private val wal = MemoryWal()
 
     /**
      * Один лок на уровне БД поверх flush, delete и выбора источников.

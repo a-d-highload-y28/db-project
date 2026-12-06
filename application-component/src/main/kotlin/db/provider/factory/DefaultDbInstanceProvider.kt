@@ -4,8 +4,6 @@ import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
 import org.pirsbd.tsdb.api.TSDB
 import org.pirsbd.tsdb.web.service.configuration.TsdbConfig
-import org.springframework.beans.factory.config.ConfigurableBeanFactory
-import org.springframework.context.annotation.Scope
 import org.springframework.stereotype.Service
 import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
@@ -13,10 +11,11 @@ import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 
 @Service
-@Scope(value = ConfigurableBeanFactory.SCOPE_SINGLETON)
-class DefaultDbInstanceProvider(val config: TsdbConfig) : DbInstanceProvider {
+class DefaultDbInstanceProvider(
+    private val config: TsdbConfig,
+    private val factory: DbInstanceFactory,
+) : DbInstanceProvider {
     private lateinit var database: TSDB
-
 
     override val db: TSDB
         get() = database
@@ -29,7 +28,7 @@ class DefaultDbInstanceProvider(val config: TsdbConfig) : DbInstanceProvider {
         }
 
         directory.createDirectories()
-        database = DefaultTSDB(directory)
+        database = factory.get(directory)
     }
 
     @PreDestroy

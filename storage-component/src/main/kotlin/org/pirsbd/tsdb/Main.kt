@@ -19,6 +19,9 @@ private fun metric(name: String, vararg pairs: Pair<String, String>): Labels =
 
 private fun Labels.render(): String = joinToString(",") { "${it.name}=${it.value}" }
 
+suspend fun main() {
+    demo()
+}
 
 internal suspend fun demo() {
     val dir = Path("demo-data")

@@ -1,6 +1,7 @@
 
 package org.pirsbd.tsdb
 
+import kotlinx.coroutines.runBlocking
 import org.pirsbd.tsdb.TestLabels.drain
 import org.pirsbd.tsdb.TestLabels.metric
 import org.pirsbd.tsdb.api.Matcher
@@ -18,7 +19,7 @@ class DeleteAcrossFlushTest {
 
     private fun tempDir(): Path = Files.createTempDirectory("tsdb-delete")
 
-    private suspend fun DefaultTSDB.fill(name: String, timestamps: LongRange) {
+    private fun DefaultTSDB.fill(name: String, timestamps: LongRange) = runBlocking {
         appender().use { appender ->
             for (t in timestamps) appender.add(metric(name), t, t.toDouble())
             appender.commit()
