@@ -62,23 +62,6 @@ class MemoryHead(stripeSize: Int = 16) : Head {
         }
     }
 
-    override fun append(
-        ref: SeriesRef,
-        labels: Labels
-    ) {
-        lock.readLock().withLock {
-            check(!isClosed) { "head is closed" }
-            return chunk.appendSeries(labels, ref)
-        }
-    }
-
-    override fun append(ref: SeriesRef, timestamp: Long, value: Double) {
-        lock.readLock().withLock {
-            check(!isClosed) { "head is closed" }
-
-        }
-    }
-
     override fun select(range: TimeRange, matchers: List<Matcher>): SeriesSet {
         val result = lock.readLock().withLock { chunk.query(matchers, range) }
         return SortedMapSeriesSet(result)
@@ -91,10 +74,17 @@ class MemoryHead(stripeSize: Int = 16) : Head {
         }
     }
 
-    override fun delete(range: TimeRange, ref: SeriesRef) {
+    override fun delete(labels: Labels, range: TimeRange) {
         lock.readLock().withLock {
             check(!isClosed) { "head is closed" }
-            chunk.delete(ref, range)
+            chunk.delete(labels, range)
+        }
+    }
+
+    override fun isExists(labels: Labels): Boolean {
+        lock.readLock().withLock {
+            check(!isClosed) { "head is closed" }
+            return chunk.isExists(labels)
         }
     }
 

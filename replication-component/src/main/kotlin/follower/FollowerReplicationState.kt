@@ -10,21 +10,21 @@ class FollowerReplicationState {
 
     fun setMaxLsn(value: Long) = setLsn(maxLsn, value)
 
-    fun setReadLsn(value: Long) = setLsn(readLsn, value)
+    fun setReadLsn(value: Long) : Boolean = setLsn(readLsn, value)
 
     fun readLsn() = readLsn.get()
 
     fun maxLsn() = maxLsn.get()
 
-    private fun setLsn(lsn: AtomicLong, value: Long){
+    private fun setLsn(lsn: AtomicLong, value: Long) : Boolean{
         while (true) {
             val current = lsn.get()
 
             if (current >= value) {
-                return
+                return false
             }
 
-            if (lsn.compareAndSet(current, value)) { return }
+            if (lsn.compareAndSet(current, value)) { return true }
         }
     }
 }

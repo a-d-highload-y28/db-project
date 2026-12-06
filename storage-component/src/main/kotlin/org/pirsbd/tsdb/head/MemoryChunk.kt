@@ -57,25 +57,6 @@ internal class MemoryChunk(stripeSize: Int) {
         return EmptySeriesAppendResult(appended.ref, true)
     }
 
-    fun appendSeries(seriesRef: SeriesRef, timestamp: Long, value: Double) {
-        val existing = stripe.queryByRefs(listOf(seriesRef))[seriesRef]
-
-        check(existing != null) { "Series does not exist" } //TODO: handle unknown series.
-
-        existing.append(timestamp, value)
-    }
-
-    fun appendSeries(seriesRef: SeriesRef, labels: Labels) {
-        val existing = stripe.queryByRefs(listOf(seriesRef))[seriesRef]
-
-        if (existing != null) {
-            return
-        }
-
-        val series = MemorySeries(seriesRef, labels)
-        stripe.appendSeriesOrGet(series, seriesRef)
-    }
-
     fun seriesCount(): Int = postingList.query(emptyList()).size
 
     fun delete(matchers: List<Matcher>, range: TimeRange) {
@@ -84,8 +65,10 @@ internal class MemoryChunk(stripeSize: Int) {
         }
     }
 
-    fun delete(ref: SeriesRef, range: TimeRange) {
-        tombstones.append(ref, range)
+    fun delete(labels: Labels, range: TimeRange) {
+        val matchers = labels.map { x -> Matcher.Equals(x.name, x.value) }.toList()
+
+        delete(matchers, range)
     }
 
     /** Результат отсортирован по Labels: это часть контракта SeriesSource. */
@@ -105,6 +88,13 @@ internal class MemoryChunk(stripeSize: Int) {
             if (samples.isNotEmpty()) result[series.labels] = samples
         }
         return result
+    }
+
+    fun isExists(labels: Labels) : Boolean {
+        val matchers = labels.map { x -> Matcher.Equals(x.name, x.value) }.toList()
+        val refs = postingList.query(matchers)
+
+        return refs.isNotEmpty()
     }
 
     /**

@@ -3,14 +3,17 @@ package primary
 import org.pirsbd.tsdb.replication_component.contract.ReplicationRequestDto
 import org.pirsbd.tsdb.replication_component.contract.ReplicationResponseDto
 import org.springframework.stereotype.Component
-
+import replication.handlers.primary.PrimaryHandler
 @Component
-class PrimaryReplicationHandler {
-    fun handle(dto: ReplicationRequestDto) : ReplicationResponseDto {
+class PrimaryReplicationHandler(
+   val handler: PrimaryHandler
+) {
+    suspend fun handle(dto: ReplicationRequestDto) : ReplicationResponseDto {
         when (dto) {
-            is ReplicationRequestDto.Ack -> //db.releaseRequest()/;
-            is ReplicationRequestDto.EntryRequest -> //db.getAtEntry.;
-            is ReplicationRequestDto.Unspecified -> throw IllegalArgumentException("Unspecified replication request")
+            is ReplicationRequestDto.Ack -> Unit//TODO: free up a thread.;
+            is ReplicationRequestDto.EntryRequest -> handler.getEntry(dto.requestLsn) ;
+            else -> throw IllegalArgumentException("Unspecified replication request")
         }
     }
 }
+

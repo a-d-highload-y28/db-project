@@ -29,31 +29,48 @@ message PrimaryLsnNotify {
   int64 max_lsn = 1;
 }
 
+message Label {
+  string name = 1;
+  string value = 2;
+}
+
 
 message WalEntry {
   oneof entry {
     SeriesEntry series = 1;
     SampleEntry sample = 2;
     TombstoneEntry tombstone = 3;
+    FlushEntry flush = 5;
   }
 
   int64 lsn = 4;
 
   message SeriesEntry {
-    int64 ref = 1;
-    repeated string labels = 2;
+    repeated SeriesItem entries = 1;
+  }
+
+  message SeriesItem {
+    repeated Label labels = 1;
   }
 
   message SampleEntry {
-    int64 series_ref = 1;
-    int64 timestamp = 2;
-    double value = 3;
+    repeated SampleItem entries = 1;
+  }
+
+  message SampleItem {
+    int64 timestamp = 1;
+    double value = 2;
+    repeated Label labels = 3;
   }
 
   message TombstoneEntry {
-    int64 series_ref = 1;
-    int64 from = 2;
-    int64 to = 3;
+    int64 from = 1;
+    int64 to = 2;
+    repeated Label labels = 3;
+  }
+
+  message FlushEntry {
+    int64 up_to = 1;
   }
 }
 

@@ -6,8 +6,7 @@ data class WriteRequest(val labels: Labels, val sample: Sample)
 
 interface Appender : AutoCloseable {
     fun add(labels: Labels, timestamp: Long, value: Double)
-    fun add(ref: SeriesRef, timestamp: Long, value: Double)
-    fun add(ref: SeriesRef, labels: Labels)
+    fun add(labels: Labels)
 
     suspend fun commit()
     fun rollback()
@@ -22,7 +21,7 @@ interface TSDB : AutoCloseable {
     fun appender(): Appender
     fun querier(range: TimeRange): Querier
     fun delete(range: TimeRange, matchers: List<Matcher>)
-    fun delete(ref: SeriesRef, range: TimeRange)
+    fun delete(labels: Labels, range: TimeRange)
 
 
     /**
@@ -32,4 +31,7 @@ interface TSDB : AutoCloseable {
      * а тестам и демо он нужен, чтобы флаш был детерминированным.
      */
     fun flush()
+
+    /** Flush samples with timestamps strictly below [upTo]. */
+    fun flush(upTo: Long)
 }

@@ -14,11 +14,12 @@ import org.pirsbd.tsdb.index.SeriesRef
 interface Head : SeriesSource {
     fun append(labels: Labels, timestamp: Long, value: Double)
     fun append(labels: Labels): EmptySeriesAppendResult
-    fun append(ref: SeriesRef, labels: Labels)
-    fun append(ref: SeriesRef, timestamp: Long, value: Double)
+
 
     fun delete(range: TimeRange, matchers: List<Matcher>)
-    fun delete(ref: SeriesRef, range: TimeRange)
+    fun delete(labels: Labels, range: TimeRange)
+
+    fun isExists(labels: Labels): Boolean
 
 
     /**

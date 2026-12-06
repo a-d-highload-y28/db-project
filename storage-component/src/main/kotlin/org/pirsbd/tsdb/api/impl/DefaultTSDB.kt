@@ -81,8 +81,10 @@ class DefaultTSDB(
         }
     }
 
-    override fun delete(ref: SeriesRef, range: TimeRange) {
-        TODO("Not yet implemented")
+    override fun delete(labels: Labels, range: TimeRange) {
+        val matchers = labels.map { x -> Matcher.Equals(x.name, x.value) }.toList()
+
+        delete(range, matchers)
     }
 
     /**
@@ -103,7 +105,11 @@ class DefaultTSDB(
         source.select(range, matchers).use { it.next() }
 
     override fun flush() {
-        dbLock.writeLock().withLock { flushLocked(Long.MAX_VALUE) }
+        flush(Long.MAX_VALUE)
+    }
+
+    override fun flush(upTo: Long) {
+        dbLock.writeLock().withLock { flushLocked(upTo) }
     }
 
     /** Вызывается только под dbLock.writeLock. */
@@ -132,9 +138,9 @@ class DefaultTSDB(
      * Long.MAX_VALUE в Long не влезает, а minTime + headWindow уходит за
      * край, если minTime близко к Long.MAX_VALUE.
      */
-    private fun maybeAutoFlush() {
+    private fun maybeAutoFlush() : FlushDecision {
         dbLock.writeLock().withLock {
-            if (head.isEmpty) return
+            if (head.isEmpty) return NoFlush
 
             val range = head.range
             val span = try {
@@ -142,7 +148,7 @@ class DefaultTSDB(
             } catch (overflow: ArithmeticException) {
                 Long.MAX_VALUE
             }
-            if (span <= config.headWindow) return
+            if (span <= config.headWindow) return NoFlush
 
             val bound = try {
                 Math.addExact(range.minTime, config.headWindow)
@@ -150,7 +156,17 @@ class DefaultTSDB(
                 Long.MAX_VALUE
             }
 
-            flushLocked(bound)
+            val func = {  flushLocked(bound) }
+            return Flush(func, upTo = bound)
         }
     }
 }
+
+sealed class FlushDecision
+
+data object NoFlush : FlushDecision()
+
+class Flush(
+    val func: () -> Unit,
+    val upTo: Long
+): FlushDecision()
