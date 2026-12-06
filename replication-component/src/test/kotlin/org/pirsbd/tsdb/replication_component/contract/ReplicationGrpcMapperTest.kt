@@ -10,7 +10,6 @@ import org.pirsbd.tsdb.wal.mem.SeriesPayload
 import org.pirsbd.tsdb.wal.mem.TombstonePayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class ReplicationGrpcMapperTest {
     private val labels = listOf(Label("__name__", "cpu"), Label("host", "a"))
@@ -46,7 +45,7 @@ class ReplicationGrpcMapperTest {
     }
 
     @Test
-    fun `local WAL and DTO conversions preserve the payload in both directions`() {
+    fun `local WAL entries preserve their payload when mapped for lookup`() {
         val entries = listOf(
             SeriesPayload(listOf(SeriesEntry(Labels(labels)))) to
                 WalEntryDto.Series(listOf(WalEntryDto.SeriesItem(labels))),
@@ -59,12 +58,6 @@ class ReplicationGrpcMapperTest {
 
         entries.forEach { (entry, dto) ->
             assertEquals(dto, entry.toDto())
-            assertEquals(entry, dto.toWalEntry())
         }
-    }
-
-    @Test
-    fun `an unspecified DTO has no local WAL entry`() {
-        assertFailsWith<IllegalArgumentException> { WalEntryDto.Unspecified.toWalEntry() }
     }
 }

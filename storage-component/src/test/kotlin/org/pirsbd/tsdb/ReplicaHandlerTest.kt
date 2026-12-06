@@ -5,7 +5,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.pirsbd.tsdb.TestLabels.drain
 import org.pirsbd.tsdb.api.Label
 import org.pirsbd.tsdb.api.Sample
-import org.pirsbd.tsdb.api.TSDBConfig
+import org.pirsbd.tsdb.api.TSDB
 import org.pirsbd.tsdb.api.TimeRange
 import org.pirsbd.tsdb.api.impl.DefaultTSDB
 import org.pirsbd.tsdb.replication_component.contract.WalEntryDto
@@ -14,15 +14,17 @@ import java.nio.file.Path
 import kotlin.io.path.listDirectoryEntries
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
-class ReplicaReplayTest {
+class ReplicaHandlerTest {
     @TempDir
     private lateinit var dir: Path
 
     @Test
-    fun `replica applies samples without auto flush and honors later flush and tombstone entries`() = runBlocking {
+    fun `replica handler translates entries using the TSDB API`() = runBlocking {
         val labels = listOf(Label("__name__", "cpu"), Label("host", "a"))
-        DefaultTSDB(dir, TSDBConfig(headWindow = 5L)).use { db ->
+        val database: TSDB = DefaultTSDB(dir)
+        database.use { db ->
             val replica = DefaultReplicaHandler(db)
             fun readSamples(): List<Sample> = db.querier(TimeRange(0L, 30L)).use { querier ->
                 drain(querier.select(emptyList())).flatMap { it.second }
@@ -44,6 +46,18 @@ class ReplicaReplayTest {
 
             replica.apply(WalEntryDto.Tombstone(emptyList(), 20L, 20L))
             assertEquals(emptyList(), readSamples())
+        }
+    }
+
+    @Test
+    fun `replica handler rejects an unspecified entry`() {
+        runBlocking {
+            val database: TSDB = DefaultTSDB(dir)
+            database.use { db ->
+                assertFailsWith<IllegalArgumentException> {
+                    DefaultReplicaHandler(db).apply(WalEntryDto.Unspecified)
+                }
+            }
         }
     }
 }

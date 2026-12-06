@@ -1,6 +1,6 @@
 package org.pirsbd.tsdb.api
 
-import org.pirsbd.tsdb.wal.mem.WalEntry
+import org.pirsbd.tsdb.index.SeriesRef
 
 data class WriteRequest(val labels: Labels, val sample: Sample)
 
@@ -34,8 +34,4 @@ interface TSDB : AutoCloseable {
 
     /** Flush samples with timestamps strictly below [upTo]. */
     fun flush(upTo: Long)
-}
-
-interface NodeDatabase : TSDB {
-    suspend fun replay(entry: WalEntry)
 }
