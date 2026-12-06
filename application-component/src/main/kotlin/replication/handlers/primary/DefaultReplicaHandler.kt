@@ -8,7 +8,7 @@ class DefaultPrimaryHandler(val wal: Wal) : PrimaryHandler {
         TODO("Not yet implemented")
     }
 
-    override suspend fun getEntry(lsn: Long): WalLogEntry? {
+    override suspend fun getEntry(lsn: Long): WalEntryDto? {
         wal.getAt(lsn);
     }
 

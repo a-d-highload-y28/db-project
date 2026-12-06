@@ -5,5 +5,5 @@ import org.pirsbd.tsdb.replication_component.contract.WalEntryDto
 interface PrimaryHandler {
     fun ack(lsn: Long)
 
-    suspend fun getEntry(lsn: Long): WalLogEntry?
+    suspend fun getEntry(lsn: Long): WalEntryDto?
 }

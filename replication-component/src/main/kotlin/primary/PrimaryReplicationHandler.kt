@@ -10,8 +10,8 @@ class PrimaryReplicationHandler(
 ) {
     suspend fun handle(dto: ReplicationRequestDto) : ReplicationResponseDto {
         when (dto) {
-            is ReplicationRequestDto.Ack -> Unit//TODO: free up a thread.;
-            is ReplicationRequestDto.EntryRequest -> handler.getEntry(dto.requestLsn) ;
+            is ReplicationRequestDto.Ack -> Unit //TODO: free up a thread.;
+            is ReplicationRequestDto.EntryRequest -> return ReplicationResponseDto.Wal(dto.requestLsn, handler.getEntry(dto.requestLsn));
             else -> throw IllegalArgumentException("Unspecified replication request")
         }
     }
