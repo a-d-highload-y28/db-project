@@ -9,6 +9,7 @@ import org.pirsbd.tsdb.wal.mem.SampleEntry
 import org.pirsbd.tsdb.wal.mem.SamplePayload
 import org.pirsbd.tsdb.wal.mem.SeriesEntry
 import org.pirsbd.tsdb.wal.mem.SeriesPayload
+import org.pirsbd.tsdb.wal.mem.WalEntry
 
 /**
  * Буферизует батч и применяет его одним commit().
@@ -19,6 +20,7 @@ import org.pirsbd.tsdb.wal.mem.SeriesPayload
 internal class HeadAppender(
     private val head: Head,
     private val wal: Wal,
+    private val applyLocally: (WalEntry) -> Unit,
     private val afterCommit: () -> FlushDecision,
 ) : Appender {
 
@@ -53,22 +55,11 @@ internal class HeadAppender(
         }
 
         if (newSeries.isNotEmpty()) {
-            wal.enqueue(SeriesPayload(newSeries), onProcess = { entry, lsn ->
-                for (series in newSeries) {
-                    head.append(series.labels)
-                }
-            })
+            wal.enqueue(SeriesPayload(newSeries)) { entry, _ -> applyLocally(entry) }
         }
 
         if (samples.isNotEmpty()) {
-            wal.enqueue(
-                SamplePayload(samples),
-                onProcess = { entry, lsn ->
-                    for (sample in pendingSamples) {
-                        head.append(sample.labels, sample.timestamp, sample.value)
-                    }
-                }
-            )
+            wal.enqueue(SamplePayload(samples)) { entry, _ -> applyLocally(entry) }
         }
 
         pending.clear()

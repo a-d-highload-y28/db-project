@@ -1,8 +1,8 @@
 package db.provider
 
-import org.pirsbd.tsdb.api.TSDB
+import org.pirsbd.tsdb.api.NodeDatabase
 import java.nio.file.Path
 
 interface DbInstanceFactory {
-    fun get(dir: Path): TSDB
+    fun get(dir: Path): NodeDatabase
 }

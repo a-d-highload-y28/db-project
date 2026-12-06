@@ -11,8 +11,6 @@ data class SamplePayload(val entries: List<SampleEntry>): WalEntry(WalOperationT
 
 data class SampleEntry(val labels: Labels, val timeStamp: Long, val value: Double)
 
-data class TombstonePayload(val entries: List<TombstoneEntry>): WalEntry(WalOperationType.TOMBSTONE)
-
-data class TombstoneEntry(val labels: Labels, val from: Long, val to: Long)
+data class TombstonePayload(val labels: Labels, val from: Long, val to: Long) : WalEntry(WalOperationType.TOMBSTONE)
 
 data class FlushEntry(val upTo: Long) : WalEntry(WalOperationType.FLUSH)

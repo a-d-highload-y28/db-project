@@ -1,9 +1,11 @@
 package replication.handlers.primary
 
 import org.pirsbd.tsdb.replication_component.contract.WalEntryDto
+import org.pirsbd.tsdb.replication_component.contract.toDto
+import org.pirsbd.tsdb.wal.Wal
 
-interface PrimaryHandler {
-    fun ack(lsn: Long)
+class DefaultPrimaryHandler(private val wal: Wal) : PrimaryHandler {
+    override fun ack(lsn: Long) = Unit
 
-    suspend fun getEntry(lsn: Long): WalEntryDto?
+    override suspend fun getEntry(lsn: Long): WalEntryDto? = wal.getAt(lsn)?.toDto()
 }

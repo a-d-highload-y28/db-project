@@ -4,14 +4,11 @@ import config.ReplicationConfig
 import follower.ReplicationClientHandler
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
-import jakarta.annotation.PostConstruct
-import jdk.internal.net.http.common.Log.channel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.pirsbd.tsdb.replication.ReplicationServiceGrpcKt
 import org.pirsbd.tsdb.replication_component.contract.toDto
@@ -34,7 +31,6 @@ class ReplicationClientManager(
     private val channel: ManagedChannel
 
 
-    @PostConstruct
     suspend fun handshake() {
         connectionJob = coroutineScope.launch {
             stub.stream(bus.messageFlow)

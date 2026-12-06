@@ -28,7 +28,6 @@ dependencies {
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core")
     implementation("io.grpc:grpc-protobuf")
     implementation("org.springframework:spring-context")
-    implementation("jakarta.annotation:jakarta.annotation-api")
     testImplementation(kotlin("test-junit5"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

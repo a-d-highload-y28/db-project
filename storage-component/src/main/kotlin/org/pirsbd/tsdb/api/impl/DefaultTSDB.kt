@@ -3,18 +3,22 @@ package org.pirsbd.tsdb.api.impl
 import org.pirsbd.tsdb.api.Appender
 import org.pirsbd.tsdb.api.Labels
 import org.pirsbd.tsdb.api.Matcher
+import org.pirsbd.tsdb.api.NodeDatabase
 import org.pirsbd.tsdb.api.Querier
 import org.pirsbd.tsdb.api.SeriesSet
 import org.pirsbd.tsdb.api.SeriesSource
-import org.pirsbd.tsdb.api.TSDB
 import org.pirsbd.tsdb.api.TSDBConfig
 import org.pirsbd.tsdb.api.TimeRange
 import org.pirsbd.tsdb.head.MemoryHead
-import org.pirsbd.tsdb.index.SeriesRef
 import org.pirsbd.tsdb.storage.FileStorage
 import org.pirsbd.tsdb.storage.codec.Tombstone
 import org.pirsbd.tsdb.wal.Wal
+import org.pirsbd.tsdb.wal.mem.FlushEntry
 import org.pirsbd.tsdb.wal.mem.MemoryWal
+import org.pirsbd.tsdb.wal.mem.SamplePayload
+import org.pirsbd.tsdb.wal.mem.SeriesPayload
+import org.pirsbd.tsdb.wal.mem.TombstonePayload
+import org.pirsbd.tsdb.wal.mem.WalEntry
 import java.nio.file.Path
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.withLock
@@ -23,7 +27,7 @@ class DefaultTSDB(
     dir: Path,
     private val config: TSDBConfig = TSDBConfig(),
     private val wal: Wal = MemoryWal(),
-) : TSDB {
+) : NodeDatabase {
 
     private val head = MemoryHead(config.stripeSize)
     private val storage = FileStorage(dir)
@@ -40,9 +44,22 @@ class DefaultTSDB(
      */
     private val dbLock = ReentrantReadWriteLock()
 
-    override fun appender(): Appender = HeadAppender(head, wal) { maybeAutoFlush() }
+    override fun appender(): Appender = HeadAppender(head, wal, ::applyLocally, ::maybeAutoFlush)
 
     override fun querier(range: TimeRange): Querier = DefaultQuerier(range, ::selectAtomically)
+
+    override suspend fun replay(entry: WalEntry) {
+        applyLocally(entry)
+    }
+
+    private fun applyLocally(entry: WalEntry) {
+        when (entry) {
+            is SeriesPayload -> entry.entries.forEach { head.append(it.labels) }
+            is SamplePayload -> entry.entries.forEach { head.append(it.labels, it.timeStamp, it.value) }
+            is TombstonePayload -> applyTombstone(entry.labels, TimeRange(entry.from, entry.to))
+            is FlushEntry -> applyFlush(entry.upTo)
+        }
+    }
 
     /**
      * Выбор источников и снятие с них данных идут под одним читательским
@@ -65,7 +82,9 @@ class DefaultTSDB(
         sources
     }
 
-    override fun delete(range: TimeRange, matchers: List<Matcher>) {
+    override fun delete(range: TimeRange, matchers: List<Matcher>) = applyDelete(range, matchers)
+
+    private fun applyDelete(range: TimeRange, matchers: List<Matcher>) {
         val blocks = dbLock.readLock().withLock {
             head.delete(range, matchers)
             storage.overlapping(range)
@@ -82,10 +101,10 @@ class DefaultTSDB(
         }
     }
 
-    override fun delete(labels: Labels, range: TimeRange) {
-        val matchers = labels.map { x -> Matcher.Equals(x.name, x.value) }.toList()
+    override fun delete(labels: Labels, range: TimeRange) = applyTombstone(labels, range)
 
-        delete(range, matchers)
+    private fun applyTombstone(labels: Labels, range: TimeRange) {
+        applyDelete(range, labels.map { Matcher.Equals(it.name, it.value) })
     }
 
     /**
@@ -109,7 +128,9 @@ class DefaultTSDB(
         flush(Long.MAX_VALUE)
     }
 
-    override fun flush(upTo: Long) {
+    override fun flush(upTo: Long) = applyFlush(upTo)
+
+    private fun applyFlush(upTo: Long) {
         dbLock.writeLock().withLock { flushLocked(upTo) }
     }
 

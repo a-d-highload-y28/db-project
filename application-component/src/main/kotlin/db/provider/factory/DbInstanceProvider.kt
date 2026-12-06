@@ -1,7 +1,7 @@
 package db.provider
 
-import org.pirsbd.tsdb.api.TSDB
+import org.pirsbd.tsdb.api.NodeDatabase
 
 interface DbInstanceProvider {
-    val db: TSDB
+    val db: NodeDatabase
 }

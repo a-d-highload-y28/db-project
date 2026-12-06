@@ -2,7 +2,7 @@ package db.provider
 
 import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
-import org.pirsbd.tsdb.api.TSDB
+import org.pirsbd.tsdb.api.NodeDatabase
 import org.pirsbd.tsdb.web.service.configuration.TsdbConfig
 import org.springframework.stereotype.Service
 import kotlin.io.path.Path
@@ -15,9 +15,9 @@ class DefaultDbInstanceProvider(
     private val config: TsdbConfig,
     private val factory: DbInstanceFactory,
 ) : DbInstanceProvider {
-    private lateinit var database: TSDB
+    private lateinit var database: NodeDatabase
 
-    override val db: TSDB
+    override val db: NodeDatabase
         get() = database
 
     @PostConstruct
