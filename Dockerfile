@@ -1,20 +1,12 @@
-from gradle:9.6.0-jdk21 as build
+FROM gradle:9.6.0-jdk21 AS build
+WORKDIR /workdir
+COPY . .
+RUN gradle :service-component:bootJar --no-daemon
 
-workdir /workdir
-
-copy ./ /workdir
-
-run gradle bootJar
-
-from amazoncorretto:21-headless
-
-workdir /app
-
-copy --from=build /workdir/service-component/build/libs/service-component-1.0-SNAPSHOT.jar /app
-
-env SERVER_PORT=8080
-env DB_DIRECTORY=/var/lib/tsdb
-
-expose $SERVER_PORT
-
-entrypoint ["java", "-jar", "/app/service-component-1.0-SNAPSHOT.jar"]
+FROM amazoncorretto:21-headless
+WORKDIR /app
+COPY --from=build /workdir/service-component/build/libs/service-component-1.0-SNAPSHOT.jar /app/tsdb.jar
+ENV SERVER_PORT=8080
+ENV DB_DIRECTORY=/var/lib/tsdb
+EXPOSE 8080 9090
+ENTRYPOINT ["java", "-jar", "/app/tsdb.jar"]

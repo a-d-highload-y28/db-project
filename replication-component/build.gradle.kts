@@ -27,6 +27,7 @@ dependencies {
     api("io.grpc:grpc-stub")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core")
     implementation("io.grpc:grpc-protobuf")
+    implementation("org.springframework.boot:spring-boot")
     implementation("org.springframework:spring-context")
     testImplementation(kotlin("test-junit5"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

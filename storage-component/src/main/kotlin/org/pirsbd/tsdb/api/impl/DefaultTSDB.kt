@@ -1,6 +1,8 @@
 package org.pirsbd.tsdb.api.impl
 
+import kotlinx.coroutines.runBlocking
 import org.pirsbd.tsdb.api.Appender
+import org.pirsbd.tsdb.api.Label
 import org.pirsbd.tsdb.api.Labels
 import org.pirsbd.tsdb.api.Matcher
 import org.pirsbd.tsdb.api.Querier
@@ -10,11 +12,12 @@ import org.pirsbd.tsdb.api.TSDB
 import org.pirsbd.tsdb.api.TSDBConfig
 import org.pirsbd.tsdb.api.TimeRange
 import org.pirsbd.tsdb.head.MemoryHead
-import org.pirsbd.tsdb.index.SeriesRef
 import org.pirsbd.tsdb.storage.FileStorage
 import org.pirsbd.tsdb.storage.codec.Tombstone
 import org.pirsbd.tsdb.wal.Wal
+import org.pirsbd.tsdb.wal.mem.FlushEntry
 import org.pirsbd.tsdb.wal.mem.MemoryWal
+import org.pirsbd.tsdb.wal.mem.TombstonePayload
 import java.nio.file.Path
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.withLock
@@ -40,7 +43,7 @@ class DefaultTSDB(
      */
     private val dbLock = ReentrantReadWriteLock()
 
-    override fun appender(): Appender = HeadAppender(head, wal) { maybeAutoFlush() }
+    override fun appender(): Appender = HeadAppender(head, wal, ::deleteLocally, ::flushLocally, ::autoFlushBound)
 
     override fun querier(range: TimeRange): Querier = DefaultQuerier(range, ::selectAtomically)
 
@@ -66,6 +69,23 @@ class DefaultTSDB(
     }
 
     override fun delete(range: TimeRange, matchers: List<Matcher>) {
+        val labels = matchers.map { matcher ->
+            when (matcher) {
+                is Matcher.Equals -> Label(matcher.name, matcher.value)
+            }
+        }
+        delete(Labels(labels), range)
+    }
+
+    override fun delete(labels: Labels, range: TimeRange) {
+        runBlocking {
+            appender().use { it.append(TombstonePayload(Labels(labels.sorted()), range.minTime, range.maxTime)) }
+        }
+    }
+
+    private fun deleteLocally(entry: TombstonePayload) {
+        val range = TimeRange(entry.from, entry.to)
+        val matchers = entry.labels.map { Matcher.Equals(it.name, it.value) }
         val blocks = dbLock.readLock().withLock {
             head.delete(range, matchers)
             storage.overlapping(range)
@@ -80,12 +100,6 @@ class DefaultTSDB(
         for (block in blocks) {
             block.addTombstones(block.offsetsOf(matchers).map { Tombstone(it, range) })
         }
-    }
-
-    override fun delete(labels: Labels, range: TimeRange) {
-        val matchers = labels.map { x -> Matcher.Equals(x.name, x.value) }.toList()
-
-        delete(range, matchers)
     }
 
     /**
@@ -110,6 +124,10 @@ class DefaultTSDB(
     }
 
     override fun flush(upTo: Long) {
+        runBlocking { appender().use { it.append(FlushEntry(upTo)) } }
+    }
+
+    private fun flushLocally(upTo: Long) {
         dbLock.writeLock().withLock { flushLocked(upTo) }
     }
 
@@ -124,6 +142,7 @@ class DefaultTSDB(
      * при штатном завершении: при kill -9 несброшенный Head теряется.
      */
     override fun close() {
+        wal.close()
         dbLock.writeLock().withLock {
             flushLocked(Long.MAX_VALUE)
             head.close()
@@ -139,35 +158,20 @@ class DefaultTSDB(
      * Long.MAX_VALUE в Long не влезает, а minTime + headWindow уходит за
      * край, если minTime близко к Long.MAX_VALUE.
      */
-    private fun maybeAutoFlush() : FlushDecision {
-        dbLock.writeLock().withLock {
-            if (head.isEmpty) return NoFlush
-
-            val range = head.range
-            val span = try {
-            Math.subtractExact(range.maxTime, range.minTime)
-            } catch (overflow: ArithmeticException) {
-                Long.MAX_VALUE
-            }
-            if (span <= config.headWindow) return NoFlush
-
-            val bound = try {
-                Math.addExact(range.minTime, config.headWindow)
-            } catch (overflow: ArithmeticException) {
-                Long.MAX_VALUE
-            }
-
-            val func = {  flushLocked(bound) }
-            return Flush(func, upTo = bound)
+    private fun autoFlushBound(): Long? {
+        val range = head.range
+        val min = range.minTime
+        val max = range.maxTime
+        val span = try {
+            Math.subtractExact(max, min)
+        } catch (_: ArithmeticException) {
+            Long.MAX_VALUE
+        }
+        if (span <= config.headWindow) return null
+        return try {
+            Math.addExact(min, config.headWindow)
+        } catch (_: ArithmeticException) {
+            Long.MAX_VALUE
         }
     }
 }
-
-sealed class FlushDecision
-
-data object NoFlush : FlushDecision()
-
-class Flush(
-    val func: () -> Unit,
-    val upTo: Long
-): FlushDecision()

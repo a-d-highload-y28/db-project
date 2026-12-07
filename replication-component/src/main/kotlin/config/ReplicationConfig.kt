@@ -1,10 +1,12 @@
 package config
 
-import org.springframework.context.annotation.Configuration
+import org.springframework.boot.context.properties.ConfigurationProperties
 
-//TODO: externalize
-@Configuration
-class ReplicationConfig {
-    val masterHost: String = "primary"
-    val masterPort: Int = 9090
-}
+enum class NodeRole { PRIMARY, FOLLOWER }
+
+@ConfigurationProperties("tsdb.replication")
+data class ReplicationConfig(
+    val role: NodeRole = NodeRole.PRIMARY,
+    val primaryHost: String = "primary",
+    val primaryPort: Int = 9090,
+)

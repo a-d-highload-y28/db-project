@@ -7,7 +7,7 @@ data class SeriesPayload(val entries: List<SeriesEntry>): WalEntry(WalOperationT
 
 data class SeriesEntry(val labels: Labels)
 
-data class SamplePayload(val entries: List<SampleEntry>): WalEntry(WalOperationType.SAMPLE)
+data class SamplePayload(val entries: List<SampleEntry>) : WalEntry(WalOperationType.SAMPLE)
 
 data class SampleEntry(val labels: Labels, val timeStamp: Long, val value: Double)
 

@@ -58,9 +58,11 @@ fun WalEntry.toDto(): WalEntryDto = when (entryCase) {
     WalEntry.EntryCase.SERIES -> WalEntryDto.Series(series.entriesList.map {
         WalEntryDto.SeriesItem(it.labelsList.map { label -> label.toDto() })
     })
-    WalEntry.EntryCase.SAMPLE -> WalEntryDto.Sample(sample.entriesList.map {
-        WalEntryDto.SampleItem(it.labelsList.map { label -> label.toDto() }, it.timestamp, it.value)
-    })
+    WalEntry.EntryCase.SAMPLE -> WalEntryDto.Sample(
+        entries = sample.entriesList.map {
+            WalEntryDto.SampleItem(it.labelsList.map { label -> label.toDto() }, it.timestamp, it.value)
+        },
+    )
     WalEntry.EntryCase.TOMBSTONE -> WalEntryDto.Tombstone(tombstone.labelsList.map { it.toDto() }, tombstone.from, tombstone.to)
     WalEntry.EntryCase.FLUSH -> WalEntryDto.Flush(flush.upTo)
     WalEntry.EntryCase.ENTRY_NOT_SET -> WalEntryDto.Unspecified

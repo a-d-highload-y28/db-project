@@ -1,0 +1,33 @@
+services:
+  primary:
+    image: lab4-tsdb:local
+    build: .
+    environment:
+      TSDB_ROLE: primary
+    ports:
+      - "${TSDB_PRIMARY_HTTP_PORT:-8080}:8080"
+    volumes:
+      - primary-data:/var/lib/tsdb
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": >/dev/tcp/127.0.0.1/8080 && : >/dev/tcp/127.0.0.1/9090"]
+      interval: 2s
+      timeout: 1s
+      retries: 30
+
+  follower:
+    image: lab4-tsdb:local
+    depends_on:
+      primary:
+        condition: service_healthy
+    environment:
+      TSDB_ROLE: follower
+      TSDB_PRIMARY_HOST: primary
+      TSDB_PRIMARY_PORT: "9090"
+    ports:
+      - "${TSDB_FOLLOWER_HTTP_PORT:-8081}:8080"
+    volumes:
+      - follower-data:/var/lib/tsdb
+
+volumes:
+  primary-data:
+  follower-data:

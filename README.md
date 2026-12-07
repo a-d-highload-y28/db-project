@@ -61,6 +61,32 @@ xxd -l 16 demo-data/*/index        # magic 0xBAAAD700
 ls -R demo-data/                   # блоки на месте, .tmp не осталось
 ```
 
+## Лаба 4: репликация
+
+Запустите primary и follower в новом Compose-проекте, чтобы начать с пустых томов:
+
+```bash
+docker compose -p lab4-demo up --build -d
+docker compose -p lab4-demo logs -f primary
+```
+
+После строки `follower stream attached` отправьте записи на primary (`8080`).
+Запросы к follower (`8081`) могут увидеть новые данные позже, чем primary
+ответит на запись: ACK подтверждает получение уведомления, а не применение WAL.
+
+```bash
+curl -fsS -X PUT localhost:8080/cpu -H 'Content-Type: application/json' -d '{"at":10,"value":1.0}'
+curl -fsS -X PUT localhost:8080/cpu -H 'Content-Type: application/json' -d '{"at":20,"value":2.0}'
+curl -fsS -X POST localhost:8080/debug/flush
+curl -fsS -X DELETE localhost:8080/cpu -H 'Content-Type: application/json' -d '{"from":10,"to":10}'
+curl -fsS -X POST localhost:8081/cpu/query -H 'Content-Type: application/json' -d '{"from":0,"to":30}'
+docker compose -p lab4-demo down
+```
+
+Повторите запрос к follower до появления только сэмпла `20 → 2.0`.
+Прямые записи на follower возвращают `405`. WAL хранится в памяти; для
+повторного запуска демонстрации используйте новое имя Compose-проекта.
+
 ## Структура
 
 ```
@@ -83,12 +109,12 @@ src/main/kotlin/org/pirsbd/tsdb/
 
 ## Чего нет, сознательно
 
-WAL и crash-recovery, компакция блоков, сжатие (XOR, дельты, LZ4), mmap, матчеры
+Персистентный WAL и crash-recovery, компакция блоков, сжатие (XOR, дельты, LZ4), mmap, матчеры
 кроме `=`. Обоснование в разделе 2 спеки.
 
 Durability: `close()` и `Ctrl+C` сбрасывают Head в блок, данные переживают рестарт.
-При `kill -9` несброшенный Head теряется, потому что журнала для переигрывания нет.
-WAL отложен на лабу 4, где он нужен для репликации.
+При `kill -9` несброшенный Head и WAL в памяти теряются. WAL в лабе 4
+используется для репликации между работающими узлами.
 
 ## Статус по лабам
 

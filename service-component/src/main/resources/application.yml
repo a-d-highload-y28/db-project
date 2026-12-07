@@ -9,3 +9,7 @@ spring:
 tsdb:
   config:
     directory: ${DB_DIRECTORY:/var/lib/tsdb}
+  replication:
+    role: ${TSDB_ROLE:primary}
+    primary-host: ${TSDB_PRIMARY_HOST:primary}
+    primary-port: ${TSDB_PRIMARY_PORT:9090}

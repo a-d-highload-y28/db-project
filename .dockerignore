@@ -5,7 +5,11 @@ README.md
 .github/*
 ./gradle/*
 
-build/
+.git/
+.gradle/
+.kotlin/
+.superpowers/
+**/build/
 
 docs/*
 

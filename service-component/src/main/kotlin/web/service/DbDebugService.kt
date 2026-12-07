@@ -1,13 +1,19 @@
 package org.pirsbd.tsdb.web.service
 
+import config.ReplicationConfig
 import db.provider.DbInstanceProvider
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.springframework.stereotype.Component
+import org.pirsbd.tsdb.wal.mem.FlushEntry
+import org.springframework.stereotype.Service
+import primary.PrimaryClientBus
 
-@Component
-class DbDebugService(private val dbProvider: DbInstanceProvider) {
-    suspend fun flush() = withContext(Dispatchers.IO) {
-        dbProvider.db.flush()
+@Service
+class DbDebugService(
+    private val dbProvider: DbInstanceProvider,
+    private val config: ReplicationConfig,
+    private val followers: PrimaryClientBus?,
+) {
+    suspend fun flush() {
+        requirePrimaryWrite(config.role, followers)
+        dbProvider.db.appender().use { it.append(FlushEntry(Long.MAX_VALUE)) }
     }
 }

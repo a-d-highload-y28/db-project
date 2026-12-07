@@ -2,53 +2,59 @@ package follower.client
 
 import config.ReplicationConfig
 import follower.ReplicationClientHandler
-import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.apache.commons.logging.LogFactory
 import org.pirsbd.tsdb.replication.ReplicationServiceGrpcKt
 import org.pirsbd.tsdb.replication_component.contract.toDto
-import org.springframework.stereotype.Component
+import org.springframework.context.SmartLifecycle
+import org.springframework.stereotype.Service
+import replication.coordination.FollowerNode
 import java.util.concurrent.TimeUnit
 
-@Component
+@Service
+@FollowerNode
 class ReplicationClientManager(
-    val config: ReplicationConfig,
-    val handler: ReplicationClientHandler,
-    val bus: ReplicationClientBus
-): AutoCloseable {
+    config: ReplicationConfig,
+    private val handler: ReplicationClientHandler,
+    private val bus: ReplicationClientBus,
+) : SmartLifecycle, AutoCloseable {
+    private val logger = LogFactory.getLog(javaClass)
+    private val channel = ManagedChannelBuilder.forAddress(config.primaryHost, config.primaryPort)
+        .usePlaintext()
+        .build()
+    private val stub = ReplicationServiceGrpcKt.ReplicationServiceCoroutineStub(channel)
+    private var connection: Job? = null
 
-    private val stub: ReplicationServiceGrpcKt.ReplicationServiceCoroutineStub
+    @Volatile
+    private var running = false
 
-    private val coroutineScope = CoroutineScope(
-        SupervisorJob() + Dispatchers.Default
-    )
-    private lateinit var connectionJob: Job
-    private val channel: ManagedChannel
+    override fun isRunning(): Boolean = running
 
-
-    suspend fun handshake() {
-        connectionJob = coroutineScope.launch {
-            stub.stream(bus.messageFlow)
-                .collect { response -> handler.handle(response.toDto()) }
+    override fun start() {
+        if (running) return
+        running = true
+        connection = CoroutineScope(Dispatchers.Default).launch {
+            try {
+                stub.stream(bus.messageFlow).collect { response -> handler.handle(response.toDto()) }
+                error("Primary stream closed")
+            } catch (cause: Throwable) {
+                if (running) logger.error("Follower replication stream stopped", cause)
+            }
         }
     }
 
-    override fun close() {
-        coroutineScope.cancel()
-
-        if (!channel.shutdown().awaitTermination(30, TimeUnit.SECONDS))
-            channel.shutdownNow()
+    override fun stop() {
+        running = false
+        connection?.cancel()
+        channel.shutdownNow()
+        runBlocking { connection?.join() }
+        channel.awaitTermination(5, TimeUnit.SECONDS)
     }
 
-    init {
-        val builder = ManagedChannelBuilder.forAddress(config.masterHost, config.masterPort)
-
-        channel = builder.build()
-        stub = ReplicationServiceGrpcKt.ReplicationServiceCoroutineStub(channel)
-    }
+    override fun close() = stop()
 }

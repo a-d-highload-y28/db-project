@@ -1,30 +1,36 @@
 package follower
 
 import org.springframework.stereotype.Component
+import replication.coordination.FollowerNode
 import java.util.concurrent.atomic.AtomicLong
 
 @Component
+@FollowerNode
 class FollowerReplicationState {
-    private val maxLsn: AtomicLong = AtomicLong(0)
-    private val readLsn: AtomicLong = AtomicLong(0)
+    private val advertisedLsn = AtomicLong(-1L)
+    private val lastAppliedLsn = AtomicLong(-1L)
+    private val lastRequestedLsn = AtomicLong(-1L)
 
-    fun setMaxLsn(value: Long) = setLsn(maxLsn, value)
+    val maxLsn: Long
+        get() = advertisedLsn.get()
 
-    fun setReadLsn(value: Long) : Boolean = setLsn(readLsn, value)
+    val appliedLsn: Long
+        get() = lastAppliedLsn.get()
 
-    fun readLsn() = readLsn.get()
+    val highestRequestedLsn: Long
+        get() = lastRequestedLsn.get()
 
-    fun maxLsn() = maxLsn.get()
+    fun advanceMaxLsn(lsn: Long): Boolean = advance(advertisedLsn, lsn)
 
-    private fun setLsn(lsn: AtomicLong, value: Long) : Boolean{
+    fun advanceAppliedLsn(lsn: Long): Boolean = advance(lastAppliedLsn, lsn)
+
+    internal fun advanceRequestedLsn(lsn: Long): Boolean = advance(lastRequestedLsn, lsn)
+
+    private fun advance(counter: AtomicLong, lsn: Long): Boolean {
         while (true) {
-            val current = lsn.get()
-
-            if (current >= value) {
-                return false
-            }
-
-            if (lsn.compareAndSet(current, value)) { return true }
+            val current = counter.get()
+            if (lsn <= current) return false
+            if (counter.compareAndSet(current, lsn)) return true
         }
     }
 }

@@ -8,9 +8,9 @@ import org.pirsbd.tsdb.wal.mem.WalEntry
 
 fun WalEntry.toDto(): WalEntryDto = when (this) {
     is SeriesPayload -> WalEntryDto.Series(entries.map { WalEntryDto.SeriesItem(it.labels.toList()) })
-    is SamplePayload -> WalEntryDto.Sample(entries.map {
-        WalEntryDto.SampleItem(it.labels.toList(), it.timeStamp, it.value)
-    })
+    is SamplePayload -> WalEntryDto.Sample(
+        entries = entries.map { WalEntryDto.SampleItem(it.labels.toList(), it.timeStamp, it.value) },
+    )
     is TombstonePayload -> WalEntryDto.Tombstone(labels.toList(), from, to)
     is FlushEntry -> WalEntryDto.Flush(upTo)
 }
