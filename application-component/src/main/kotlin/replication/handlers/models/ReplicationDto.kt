@@ -11,6 +11,8 @@ sealed interface ReplicationRequestDto {
 }
 
 sealed interface ReplicationResponseDto {
+    data object SessionAccepted : ReplicationResponseDto
+
     data class Wal(val lsn: Long, val entry: WalEntryDto) : ReplicationResponseDto
 
     data class LsnNotification(val maxLsn: Long) : ReplicationResponseDto

@@ -22,8 +22,11 @@ message ReplicationResponse {
   oneof response {
     WalEntry entry = 1;
     PrimaryLsnNotify lsn_notify = 2;
+    SessionAccepted session_accepted = 3;
   }
 }
+
+message SessionAccepted {}
 
 message PrimaryLsnNotify {
   int64 max_lsn = 1;

@@ -30,6 +30,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot")
     implementation("org.springframework:spring-context")
     testImplementation(kotlin("test-junit5"))
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

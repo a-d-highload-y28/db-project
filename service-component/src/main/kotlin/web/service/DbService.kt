@@ -1,7 +1,5 @@
 package org.pirsbd.tsdb.web.service
 
-import config.NodeRole
-import config.ReplicationConfig
 import db.provider.DbInstanceProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,10 +10,7 @@ import org.pirsbd.tsdb.wal.mem.TombstonePayload
 import org.pirsbd.tsdb.web.models.Label
 import org.pirsbd.tsdb.web.models.Sample
 import org.pirsbd.tsdb.web.models.Series
-import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
-import org.springframework.web.server.ResponseStatusException
-import primary.PrimaryClientBus
 
 interface DbService {
     suspend fun insert(labels: List<Label>, timestamp: Long, value: Double)
@@ -26,15 +21,14 @@ interface DbService {
 @Service
 class TsdbDbService(
     private val dbProvider: DbInstanceProvider,
-    private val config: ReplicationConfig,
-    private val followers: PrimaryClientBus?,
+    private val access: DataAccess,
 ) : DbService {
     override suspend fun insert(
         labels: List<Label>,
         timestamp: Long,
         value: Double
     ) {
-        requirePrimaryWrite(config.role, followers)
+        access.requireWrite()
         val tsdbLabels = labels.map { label -> org.pirsbd.tsdb.api.Label(label.name, label.value) }.toList()
 
         return withContext(Dispatchers.IO) {
@@ -46,7 +40,7 @@ class TsdbDbService(
     }
 
     override suspend fun delete(labels: List<Label>, from: Long, to: Long) {
-        requirePrimaryWrite(config.role, followers)
+        access.requireWrite()
         val range = TimeRange(from, to)
         val selector = Labels(labels.map { org.pirsbd.tsdb.api.Label(it.name, it.value) }.sorted())
         dbProvider.db.appender().use {
@@ -59,6 +53,7 @@ class TsdbDbService(
         from: Long,
         to: Long
     ): List<Series> {
+        access.requireRead()
         val matchers = matchers.map { label -> Matcher.Equals(label.name, label.value) }.toList()
         val result = mutableListOf<Series>()
 
@@ -84,14 +79,5 @@ class TsdbDbService(
 
             return@withContext result
         }
-    }
-}
-
-internal fun requirePrimaryWrite(role: NodeRole, followers: PrimaryClientBus?) {
-    if (role != NodeRole.PRIMARY) {
-        throw ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, "Send mutations to the primary")
-    }
-    if (followers?.hasFollower != true) {
-        throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "No follower stream is attached")
     }
 }

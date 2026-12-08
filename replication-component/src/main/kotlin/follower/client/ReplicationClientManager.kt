@@ -1,60 +1,98 @@
 package follower.client
 
 import config.ReplicationConfig
+import follower.FollowerReplicationState
 import follower.ReplicationClientHandler
+import io.grpc.CallOptions
+import io.grpc.Channel
+import io.grpc.ClientCall
+import io.grpc.ClientInterceptor
+import io.grpc.ForwardingClientCall
+import io.grpc.ForwardingClientCallListener
 import io.grpc.ManagedChannelBuilder
+import io.grpc.Metadata
+import io.grpc.MethodDescriptor
+import io.grpc.Status
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import org.apache.commons.logging.LogFactory
 import org.pirsbd.tsdb.replication.ReplicationServiceGrpcKt
 import org.pirsbd.tsdb.replication_component.contract.toDto
 import org.springframework.context.SmartLifecycle
 import org.springframework.stereotype.Service
 import replication.coordination.FollowerNode
+import replication.coordination.ReplicaStopReason
 import java.util.concurrent.TimeUnit
 
 @Service
 @FollowerNode
 class ReplicationClientManager(
     config: ReplicationConfig,
-    private val handler: ReplicationClientHandler,
-    private val bus: ReplicationClientBus,
+    handler: ReplicationClientHandler,
+    bus: ReplicationClientBus,
+    private val state: FollowerReplicationState,
 ) : SmartLifecycle, AutoCloseable {
-    private val logger = LogFactory.getLog(javaClass)
     private val channel = ManagedChannelBuilder.forAddress(config.primaryHost, config.primaryPort)
         .usePlaintext()
+        .disableRetry()
+        .keepAliveTime(config.keepalive.interval.toNanos(), TimeUnit.NANOSECONDS)
+        .keepAliveTimeout(config.keepalive.timeout.toNanos(), TimeUnit.NANOSECONDS)
+        .keepAliveWithoutCalls(false)
         .build()
     private val stub = ReplicationServiceGrpcKt.ReplicationServiceCoroutineStub(channel)
-    private var connection: Job? = null
+    private val runner = ReplicationSessionRunner(config.startup, state, handler::handle) { onClose ->
+        stub.withInterceptors(StreamCloseObserver(onClose)).stream(bus.messageFlow).map { it.toDto() }
+    }
+    private var started = false
 
     @Volatile
-    private var running = false
+    private var connection: Job? = null
 
-    override fun isRunning(): Boolean = running
+    override fun isRunning(): Boolean = connection?.isActive == true
 
+    @Synchronized
     override fun start() {
-        if (running) return
-        running = true
+        if (started) return
+        started = true
         connection = CoroutineScope(Dispatchers.Default).launch {
             try {
-                stub.stream(bus.messageFlow).collect { response -> handler.handle(response.toDto()) }
-                error("Primary stream closed")
-            } catch (cause: Throwable) {
-                if (running) logger.error("Follower replication stream stopped", cause)
+                runner.run()
+            } finally {
+                channel.shutdownNow()
             }
         }
     }
 
     override fun stop() {
-        running = false
-        connection?.cancel()
+        synchronized(this) {
+            state.disconnect(ReplicaStopReason.STOPPED)
+            connection?.cancel()
+        }
         channel.shutdownNow()
-        runBlocking { connection?.join() }
-        channel.awaitTermination(5, TimeUnit.SECONDS)
     }
 
     override fun close() = stop()
+}
+
+private class StreamCloseObserver(private val signal: (Status) -> Unit) : ClientInterceptor {
+    override fun <ReqT, RespT> interceptCall(
+        method: MethodDescriptor<ReqT, RespT>,
+        callOptions: CallOptions,
+        next: Channel,
+    ): ClientCall<ReqT, RespT> =
+        object : ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(next.newCall(method, callOptions)) {
+            override fun start(responseListener: Listener<RespT>, headers: Metadata) {
+                super.start(object : ForwardingClientCallListener.SimpleForwardingClientCallListener<RespT>(responseListener) {
+                    override fun onClose(status: Status, trailers: Metadata) {
+                        try {
+                            signal(status)
+                        } finally {
+                            super.onClose(status, trailers)
+                        }
+                    }
+                }, headers)
+            }
+        }
 }

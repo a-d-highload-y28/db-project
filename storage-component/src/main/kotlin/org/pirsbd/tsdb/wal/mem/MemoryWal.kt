@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.pirsbd.tsdb.head.LongSequence
@@ -17,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 class MemoryWal(
     private val afterApply: suspend (Long) -> Unit = {},
+    private val onFatalFailure: (Throwable) -> Unit = {},
 ) : Wal {
     private class Pending(
         val write: WalWrite,
@@ -65,15 +68,20 @@ class MemoryWal(
                 afterApply(appliedLsn)
                 pending.completion.complete(appliedLsn)
             } catch (cause: Throwable) {
-                stop(cause)
+                val cancelled = cause is CancellationException &&
+                    (failure.get() === cause || !currentCoroutineContext().isActive)
+                stop(cause, fatal = !cancelled)
                 pending.completion.completeExceptionally(cause)
                 return
             }
         }
     }
 
-    private fun stop(cause: Throwable) {
-        if (!failure.compareAndSet(null, cause)) return
+    private fun stop(cause: Throwable, fatal: Boolean = false) {
+        val firstStop = failure.compareAndSet(null, cause)
+        // Completing a write may run callbacks on this worker, so panic first.
+        if (fatal) onFatalFailure(cause)
+        if (!firstStop) return
         queue.close()
         failQueued(cause)
     }

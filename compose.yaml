@@ -1,8 +1,13 @@
+x-replication-keepalive: &replication-keepalive
+  TSDB_KEEPALIVE_TIME: 60s
+  TSDB_KEEPALIVE_TIMEOUT: 20s
+
 services:
   primary:
     image: lab4-tsdb:local
     build: .
     environment:
+      <<: *replication-keepalive
       TSDB_ROLE: primary
     ports:
       - "${TSDB_PRIMARY_HTTP_PORT:-8080}:8080"
@@ -20,9 +25,14 @@ services:
       primary:
         condition: service_healthy
     environment:
+      <<: *replication-keepalive
       TSDB_ROLE: follower
       TSDB_PRIMARY_HOST: primary
       TSDB_PRIMARY_PORT: "9090"
+      TSDB_RETRY_INITIAL_BACKOFF: 3s
+      TSDB_RETRY_MAX_BACKOFF: 15s
+      TSDB_RETRY_MAX_ATTEMPTS: "5"
+      TSDB_REPLICATION_ATTACH_TIMEOUT: 10s
     ports:
       - "${TSDB_FOLLOWER_HTTP_PORT:-8081}:8080"
     volumes:

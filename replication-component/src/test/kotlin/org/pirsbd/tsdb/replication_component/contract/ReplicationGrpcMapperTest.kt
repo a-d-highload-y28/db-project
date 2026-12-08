@@ -2,6 +2,7 @@ package org.pirsbd.tsdb.replication_component.contract
 
 import org.pirsbd.tsdb.api.Label
 import org.pirsbd.tsdb.api.Labels
+import org.pirsbd.tsdb.replication.ReplicationResponse
 import org.pirsbd.tsdb.wal.mem.FlushEntry
 import org.pirsbd.tsdb.wal.mem.SampleEntry
 import org.pirsbd.tsdb.wal.mem.SamplePayload
@@ -36,12 +37,18 @@ class ReplicationGrpcMapperTest {
             ReplicationResponseDto.Wal(3L, WalEntryDto.Flush(20L)),
             ReplicationResponseDto.Wal(4L, WalEntryDto.Unspecified),
             ReplicationResponseDto.LsnNotification(0L),
+            ReplicationResponseDto.SessionAccepted,
             ReplicationResponseDto.Unspecified,
         )
 
         responses.forEach { response ->
             assertEquals(response, response.toProto().toDto())
         }
+    }
+
+    @Test
+    fun `session acceptance has its own response field`() {
+        assertEquals("session_accepted", ReplicationResponse.getDescriptor().findFieldByNumber(3)?.name)
     }
 
     @Test

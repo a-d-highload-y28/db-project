@@ -5,6 +5,7 @@ import org.pirsbd.tsdb.replication.ReplicaEntryRequest
 import org.pirsbd.tsdb.replication.PrimaryLsnNotify
 import org.pirsbd.tsdb.replication.ReplicationRequest
 import org.pirsbd.tsdb.replication.ReplicationResponse
+import org.pirsbd.tsdb.replication.SessionAccepted
 import org.pirsbd.tsdb.replication.WalEntry
 import org.pirsbd.tsdb.api.Label as ApiLabel
 import org.pirsbd.tsdb.replication.Label as ProtoLabel
@@ -31,6 +32,7 @@ fun ReplicationRequestDto.toProto(): ReplicationRequest = when (this) {
 fun ReplicationResponse.toDto(): ReplicationResponseDto = when (responseCase) {
     ReplicationResponse.ResponseCase.ENTRY -> ReplicationResponseDto.Wal(entry.lsn, entry.toDto())
     ReplicationResponse.ResponseCase.LSN_NOTIFY -> ReplicationResponseDto.LsnNotification(lsnNotify.maxLsn)
+    ReplicationResponse.ResponseCase.SESSION_ACCEPTED -> ReplicationResponseDto.SessionAccepted
     ReplicationResponse.ResponseCase.RESPONSE_NOT_SET -> ReplicationResponseDto.Unspecified
     null -> ReplicationResponseDto.Unspecified
 }
@@ -42,6 +44,9 @@ fun ReplicationResponseDto.toProto(): ReplicationResponse = when (this) {
 
     is ReplicationResponseDto.LsnNotification -> ReplicationResponse.newBuilder()
         .setLsnNotify(PrimaryLsnNotify.newBuilder().setMaxLsn(maxLsn).build())
+        .build()
+    ReplicationResponseDto.SessionAccepted -> ReplicationResponse.newBuilder()
+        .setSessionAccepted(SessionAccepted.getDefaultInstance())
         .build()
 
     ReplicationResponseDto.Unspecified -> ReplicationResponse.getDefaultInstance()
