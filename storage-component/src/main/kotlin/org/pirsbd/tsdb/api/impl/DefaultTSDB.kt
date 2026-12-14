@@ -14,10 +14,16 @@ import org.pirsbd.tsdb.api.TimeRange
 import org.pirsbd.tsdb.head.MemoryHead
 import org.pirsbd.tsdb.storage.FileStorage
 import org.pirsbd.tsdb.storage.codec.Tombstone
+import org.pirsbd.tsdb.wal.PersistentWal
+import org.pirsbd.tsdb.wal.WAL_BLOCK_VIEWS
 import org.pirsbd.tsdb.wal.Wal
 import org.pirsbd.tsdb.wal.mem.FlushEntry
 import org.pirsbd.tsdb.wal.mem.MemoryWal
+import org.pirsbd.tsdb.wal.mem.SamplePayload
+import org.pirsbd.tsdb.wal.mem.SeriesPayload
 import org.pirsbd.tsdb.wal.mem.TombstonePayload
+import org.pirsbd.tsdb.wal.mem.WalEntry
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.withLock
@@ -29,7 +35,10 @@ class DefaultTSDB(
 ) : TSDB {
 
     private val head = MemoryHead(config.stripeSize)
-    private val storage = FileStorage(dir)
+    private val blockDirectory = if (wal is PersistentWal) {
+        Files.createTempDirectory(Files.createDirectories(dir.resolve(WAL_BLOCK_VIEWS)), "view-")
+    } else dir
+    private val storage = FileStorage(blockDirectory)
 
     /**
      * Один лок на уровне БД поверх flush, delete и выбора источников.
@@ -43,7 +52,30 @@ class DefaultTSDB(
      */
     private val dbLock = ReentrantReadWriteLock()
 
-    override fun appender(): Appender = HeadAppender(head, wal, ::deleteLocally, ::flushLocally, ::autoFlushBound)
+    init {
+        if (wal is PersistentWal) {
+            try {
+                wal.replay { applyWalEntry(it.entry) }
+                removeOldWalBlockViews(blockDirectory)
+            } catch (failure: Throwable) {
+                runCatching { storage.close() }.onFailure(failure::addSuppressed)
+                runCatching { head.close() }.onFailure(failure::addSuppressed)
+                runCatching { wal.close() }.onFailure(failure::addSuppressed)
+                throw failure
+            }
+        }
+    }
+
+    override fun appender(): Appender = HeadAppender(wal, ::applyWalEntry, ::autoFlushBound)
+
+    private fun applyWalEntry(entry: WalEntry) {
+        when (entry) {
+            is SeriesPayload -> entry.entries.forEach { head.append(it.labels) }
+            is SamplePayload -> entry.entries.forEach { head.append(it.labels, it.timeStamp, it.value) }
+            is TombstonePayload -> deleteLocally(entry)
+            is FlushEntry -> flushLocally(entry.upTo)
+        }
+    }
 
     override fun querier(range: TimeRange): Querier = DefaultQuerier(range, ::selectAtomically)
 
@@ -138,13 +170,13 @@ class DefaultTSDB(
     }
 
     /**
-     * Флашит Head. Без WAL это единственный способ не потерять свежие данные
-     * при штатном завершении: при kill -9 несброшенный Head теряется.
+     * С WAL на диске Head восстанавливается из журнала. В режиме с WAL
+     * в памяти при штатном завершении сохраняем Head на диск.
      */
     override fun close() {
         wal.close()
         dbLock.writeLock().withLock {
-            flushLocked(Long.MAX_VALUE)
+            if (wal !is PersistentWal) flushLocked(Long.MAX_VALUE)
             head.close()
             storage.close()
         }
@@ -158,8 +190,8 @@ class DefaultTSDB(
      * Long.MAX_VALUE в Long не влезает, а minTime + headWindow уходит за
      * край, если minTime близко к Long.MAX_VALUE.
      */
-    private fun autoFlushBound(): Long? {
-        val range = head.range
+    private fun autoFlushBound(sampleMin: Long, sampleMax: Long): Long? {
+        val range = head.rangeWithSamples(sampleMin, sampleMax)
         val min = range.minTime
         val max = range.maxTime
         val span = try {
@@ -172,6 +204,16 @@ class DefaultTSDB(
             Math.addExact(min, config.headWindow)
         } catch (_: ArithmeticException) {
             Long.MAX_VALUE
+        }
+    }
+}
+
+private fun removeOldWalBlockViews(current: Path) {
+    Files.list(current.parent).use { views ->
+        views.filter { it != current && it.fileName.toString().startsWith("view-") }.forEach { old ->
+            Files.walk(old).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach(Files::delete)
+            }
         }
     }
 }

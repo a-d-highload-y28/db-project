@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.pirsbd.tsdb.replication.ReplicationServiceGrpcKt
 import org.pirsbd.tsdb.replication_component.contract.toDto
+import org.pirsbd.tsdb.wal.Wal
 import org.springframework.context.SmartLifecycle
 import org.springframework.stereotype.Service
 import replication.coordination.FollowerNode
@@ -33,6 +34,7 @@ class ReplicationClientManager(
     handler: ReplicationClientHandler,
     bus: ReplicationClientBus,
     private val state: FollowerReplicationState,
+    private val wal: Wal,
 ) : SmartLifecycle, AutoCloseable {
     private val channel = ManagedChannelBuilder.forAddress(config.primaryHost, config.primaryPort)
         .usePlaintext()
@@ -58,7 +60,12 @@ class ReplicationClientManager(
         started = true
         connection = CoroutineScope(Dispatchers.Default).launch {
             try {
-                runner.run()
+                if (wal.getAt(0L) == null) {
+                    runner.run()
+                } else {
+                    // This protocol cannot establish that the recovered log belongs to this primary.
+                    state.disconnect(ReplicaStopReason.REBUILD_REQUIRED)
+                }
             } finally {
                 channel.shutdownNow()
             }

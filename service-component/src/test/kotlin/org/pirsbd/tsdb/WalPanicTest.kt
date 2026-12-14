@@ -11,6 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.pirsbd.tsdb.wal.Wal
 import org.pirsbd.tsdb.wal.mem.FlushEntry
+import org.pirsbd.tsdb.web.service.configuration.TsdbConfig
 import replication.coordination.PostApplyHook
 import java.io.File
 import java.net.URLClassLoader
@@ -71,7 +72,10 @@ class WalPanicTest {
         val classpath = (loaderPaths + System.getProperty("java.class.path")).joinToString(File.pathSeparator)
         val java = Path.of(System.getProperty("java.home"), "bin", "java")
         val output = directory.resolve("wal-${role.name}-$action.log")
-        val process = ProcessBuilder(java.toString(), "-cp", classpath, WalPanicProcess::class.java.name, role.name, action)
+        val data = directory.resolve("data-${role.name}-$action")
+        val process = ProcessBuilder(
+            java.toString(), "-cp", classpath, WalPanicProcess::class.java.name, role.name, action, data.toString(),
+        )
             .redirectErrorStream(true)
             .redirectOutput(output.toFile())
             .start()
@@ -95,6 +99,7 @@ object WalPanicProcess {
                 waitingInWalWorker.complete(Unit)
                 awaitCancellation()
             },
+            TsdbConfig(args[2]),
         )
         factory.get().use { wal ->
             if (args[1] == "close") {

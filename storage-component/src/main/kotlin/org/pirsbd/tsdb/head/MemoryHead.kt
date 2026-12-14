@@ -47,6 +47,9 @@ class MemoryHead(stripeSize: Int = 16) : Head {
     /** Серий, которые Head реально держит в памяти. */
     val liveSeriesCount: Int get() = chunk.seriesCount()
 
+    internal fun rangeWithSamples(min: Long, max: Long): TimeRange =
+        TimeRange(minOf(minTime.load(), min), maxOf(maxTime.load(), max))
+
     override fun append(labels: Labels, timestamp: Long, value: Double) {
         lock.readLock().withLock {
             check(!isClosed) { "head is closed" }

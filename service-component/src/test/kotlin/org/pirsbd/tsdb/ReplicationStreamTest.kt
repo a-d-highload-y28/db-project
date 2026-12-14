@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -37,6 +38,7 @@ import org.pirsbd.tsdb.replication_component.contract.ReplicationResponseDto.Wal
 import org.pirsbd.tsdb.replication_component.contract.WalEntryDto
 import org.pirsbd.tsdb.replication_component.contract.toDto
 import org.pirsbd.tsdb.replication_component.contract.toProto
+import org.pirsbd.tsdb.wal.PersistentWal
 import org.pirsbd.tsdb.wal.Wal
 import org.pirsbd.tsdb.wal.mem.SampleEntry
 import org.pirsbd.tsdb.wal.mem.SamplePayload
@@ -64,6 +66,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -188,7 +191,7 @@ class ReplicationStreamTest {
     }
 
     @Test
-    fun `standalone writes prevent pairing in the same process but restored blocks do not`() = runBlocking {
+    fun `primary replays samples and exposes their WAL entries after restart`() = runBlocking {
         HttpClient.newHttpClient().use { http ->
             start("primary").use { primary ->
                 assertEquals(200, request(http, primary, "PUT", "/cpu", """{"at":10,"value":1.5}""").statusCode())
@@ -197,10 +200,20 @@ class ReplicationStreamTest {
                 assertEquals(200, request(http, primary, "POST", "/debug/flush", "").statusCode())
             }
             start("primary").use { primary ->
-                assertNull(primary.getBean(Wal::class.java).getAt(0L))
+                val recovered = assertIs<SamplePayload>(primary.getBean(Wal::class.java).getAt(0L))
+                assertEquals(10L, recovered.entries.single().timeStamp)
                 assertTrue(query(http, primary).contains("\"timestamp\":10"))
                 withStub(primary) { stub ->
-                    assertEquals(SessionAccepted, stub.stream(flow { awaitCancellation() }).first().toDto())
+                    val replayed = stub.stream(flow {
+                        emit(EntryRequest(0L).toProto())
+                        awaitCancellation()
+                    }).map { it.toDto() }.first { it != SessionAccepted }
+                    assertEquals(
+                        WalResponse(0L, WalEntryDto.Sample(listOf(
+                            WalEntryDto.SampleItem(listOf(Label("__name__", "cpu")), 10L, 1.5),
+                        ))),
+                        replayed,
+                    )
                 }
             }
         }
@@ -242,7 +255,7 @@ class ReplicationStreamTest {
     }
 
     @Test
-    fun `follower with restored data still attaches`() = runBlocking {
+    fun `recovered follower WAL cannot be resumed without a proven source history`() = runBlocking {
         val calls = AtomicInteger()
         val upstream = scriptedPrimary {
             calls.incrementAndGet()
@@ -250,7 +263,8 @@ class ReplicationStreamTest {
             awaitCancellation()
         }
         try {
-            DefaultTSDB(directory.resolve("follower")).use { db ->
+            val followerDirectory = directory.resolve("follower")
+            DefaultTSDB(followerDirectory, wal = PersistentWal(followerDirectory)).use { db ->
                 db.appender().use {
                     it.add(Labels.of(Label("__name__", "cpu")), 10L, 1.5)
                     it.commit()
@@ -259,10 +273,9 @@ class ReplicationStreamTest {
             start("follower", "--tsdb.replication.primary-host=localhost",
                 "--tsdb.replication.primary-port=${upstream.port}").use { follower ->
                 HttpClient.newHttpClient().use { http ->
-                    awaitStatus(http, follower, "\"state\":\"FOLLOWING\"")
-                    assertTrue(query(http, follower).contains("\"timestamp\":10"))
-                    assertFollowerRoutes(http, follower, reads = 200, mutations = 405)
-                    assertEquals(1, calls.get())
+                    awaitStatus(http, follower, "\"reason\":\"REBUILD_REQUIRED\"")
+                    assertFollowerRoutes(http, follower, reads = 503, mutations = 503)
+                    assertEquals(0, calls.get())
                 }
             }
         } finally {

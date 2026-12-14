@@ -2,7 +2,6 @@ package org.pirsbd.tsdb.api.impl
 
 import org.pirsbd.tsdb.api.Appender
 import org.pirsbd.tsdb.api.Labels
-import org.pirsbd.tsdb.head.Head
 import org.pirsbd.tsdb.wal.Wal
 import org.pirsbd.tsdb.wal.mem.FlushEntry
 import org.pirsbd.tsdb.wal.mem.SampleEntry
@@ -14,11 +13,9 @@ import org.pirsbd.tsdb.wal.mem.WalEntry
 
 /** Buffers one client batch. Received WAL entries can be appended directly. */
 internal class HeadAppender(
-    private val head: Head,
     private val wal: Wal,
-    private val delete: (TombstonePayload) -> Unit,
-    private val flush: (Long) -> Unit,
-    private val autoFlushBound: () -> Long?,
+    private val apply: (WalEntry) -> Unit,
+    private val autoFlushBound: (Long, Long) -> Long?,
 ) : Appender {
     private sealed interface PendingAppend {
         data class Series(val labels: Labels) : PendingAppend
@@ -51,38 +48,33 @@ internal class HeadAppender(
             }
         }
         pending.clear()
-        if (pendingSamples.isEmpty()) {
-            append(SeriesPayload(pendingSeries))
-            return
-        }
-
-        wal.submit { writer ->
-            if (pendingSeries.isNotEmpty()) {
-                recordAndApply(writer, SeriesPayload(pendingSeries))
-            }
-            val sampleLsn = recordAndApply(writer, SamplePayload(pendingSamples))
-            val bound = autoFlushBound()
-            if (bound == null) sampleLsn else recordAndApply(writer, FlushEntry(bound))
-        }.await()
+        wal.submit(
+            prepare = {
+                buildList {
+                    if (pendingSeries.isNotEmpty()) add(SeriesPayload(pendingSeries))
+                    if (pendingSamples.isNotEmpty()) {
+                        add(SamplePayload(pendingSamples))
+                        val min = pendingSamples.minOf { it.timeStamp }
+                        val max = pendingSamples.maxOf { it.timeStamp }
+                        autoFlushBound(min, max)?.let { add(FlushEntry(it)) }
+                    }
+                }
+            },
+            apply = { entry, _ -> apply(entry) },
+        ).await()
     }
 
     override suspend fun append(entry: WalEntry) {
-        wal.submit(entry) { recorded, _ -> apply(recorded) }.await()
-    }
-
-    private fun recordAndApply(writer: Wal, entry: WalEntry): Long {
-        val record = writer.record(entry)
-        apply(record.entry)
-        return record.lsn
-    }
-
-    private fun apply(entry: WalEntry) {
-        when (entry) {
-            is SeriesPayload -> entry.entries.forEach { head.append(it.labels) }
-            is SamplePayload -> entry.entries.forEach { head.append(it.labels, it.timeStamp, it.value) }
-            is TombstonePayload -> delete(entry)
-            is FlushEntry -> flush(entry.upTo)
+        val prepared = when (entry) {
+            is SeriesPayload -> SeriesPayload(entry.entries.map { it.copy(labels = Labels(it.labels.sorted())) })
+            is SamplePayload -> SamplePayload(entry.entries.map { it.copy(labels = Labels(it.labels.sorted())) })
+            is TombstonePayload -> {
+                require(entry.from <= entry.to) { "Invalid WAL tombstone range: ${entry.from}..${entry.to}" }
+                entry
+            }
+            is FlushEntry -> entry
         }
+        wal.submit(prepared) { recorded, _ -> apply(recorded) }.await()
     }
 
     override fun rollback() {

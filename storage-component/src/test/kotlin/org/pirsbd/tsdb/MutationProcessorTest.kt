@@ -31,10 +31,8 @@ class MutationProcessorTest {
                 }
             }).use { wal ->
                 val writes = listOf(10L, 20L, 30L).map { bound ->
-                    wal.submit { writer ->
-                        val record = writer.record(FlushEntry(bound))
-                        applied.add(record.lsn)
-                        record.lsn
+                    wal.submit(FlushEntry(bound)) { _, lsn ->
+                        applied.add(lsn)
                     }
                 }
                 waitingForAck.await()
