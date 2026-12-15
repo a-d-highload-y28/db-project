@@ -80,6 +80,9 @@ class ManagedNodeState(
         }
     }
     @Synchronized fun followingConnected(): Boolean = mode == NodeMode.FOLLOWER && connected
+    @Synchronized fun quarantined(reason: String) {
+        generation++; mode = NodeMode.DIVERGED; deadline = 0; connected = false; this.reason = reason
+    }
 
     private fun expire() {
         if (mode == NodeMode.PRIMARY && clock.nowNanos() - deadline >= 0) {

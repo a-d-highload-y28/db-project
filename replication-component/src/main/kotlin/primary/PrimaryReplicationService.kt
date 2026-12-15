@@ -17,10 +17,15 @@ import replication.coordination.PrimaryNode
 @Service
 @PrimaryNode
 class PrimaryReplicationService(
-    private val bus: PrimaryClientBus,
-    private val handler: PrimaryReplicationHandler,
+    private val bus: PrimaryClientBus? = null,
+    private val handler: PrimaryReplicationHandler? = null,
+    private val managed: coordination.ManagedReplicationLifecycle? = null,
 ) : ReplicationServiceGrpcKt.ReplicationServiceCoroutineImplBase() {
-    override fun stream(requests: Flow<ReplicationRequest>): Flow<ReplicationResponse> = channelFlow {
+    override fun stream(requests: Flow<ReplicationRequest>): Flow<ReplicationResponse> =
+        managed?.stream(requests) ?: legacyStream(requests)
+    private fun legacyStream(requests: Flow<ReplicationRequest>): Flow<ReplicationResponse> = channelFlow {
+        val bus = checkNotNull(bus)
+        val handler = checkNotNull(handler)
         val session = bus.attach()
         try {
             // A concurrent write may already have queued a notification for this session.
@@ -36,7 +41,7 @@ class PrimaryReplicationService(
                     } catch (failure: IllegalStateException) {
                         throw Status.INVALID_ARGUMENT.withDescription(failure.message).withCause(failure).asException()
                     }
-                    ReplicationRequestDto.Unspecified ->
+                    else ->
                         throw Status.INVALID_ARGUMENT.withDescription("Unspecified replication request").asException()
                 }
             }

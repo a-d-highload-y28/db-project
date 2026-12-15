@@ -7,10 +7,17 @@ import org.pirsbd.tsdb.replication.ReplicationRequest
 import org.pirsbd.tsdb.replication.ReplicationResponse
 import org.pirsbd.tsdb.replication.SessionAccepted
 import org.pirsbd.tsdb.replication.WalEntry
+import org.pirsbd.tsdb.replication.*
+import org.pirsbd.tsdb.wal.*
 import org.pirsbd.tsdb.api.Label as ApiLabel
 import org.pirsbd.tsdb.replication.Label as ProtoLabel
 
 fun ReplicationRequest.toDto(): ReplicationRequestDto = when (requestCase) {
+    ReplicationRequest.RequestCase.HELLO -> ReplicationRequestDto.Hello(hello.clusterId,
+        if (hello.hasHistory()) hello.history.toHistory() else null, hello.protocolVersion)
+    ReplicationRequest.RequestCase.PROGRESS -> ReplicationRequestDto.Progress(
+        if (progress.hasDurablePosition()) progress.durablePosition.toPosition() else null,
+        if (progress.hasAppliedPosition()) progress.appliedPosition.toPosition() else null)
     ReplicationRequest.RequestCase.ENTRY -> ReplicationRequestDto.EntryRequest(entry.requestLsn)
     ReplicationRequest.RequestCase.ACK -> ReplicationRequestDto.Ack(ack.ackedLsn)
     ReplicationRequest.RequestCase.REQUEST_NOT_SET -> ReplicationRequestDto.Unspecified
@@ -18,6 +25,11 @@ fun ReplicationRequest.toDto(): ReplicationRequestDto = when (requestCase) {
 }
 
 fun ReplicationRequestDto.toProto(): ReplicationRequest = when (this) {
+    is ReplicationRequestDto.Hello -> ReplicationRequest.newBuilder().setHello(ManagedHello.newBuilder()
+        .setClusterId(clusterId).setProtocolVersion(protocolVersion).also { builder -> history?.let { builder.setHistory(it.toProto()) } }).build()
+    is ReplicationRequestDto.Progress -> ReplicationRequest.newBuilder().setProgress(ReplicaProgress.newBuilder().also { b ->
+        durablePosition?.let { b.setDurablePosition(it.toProto()) }; appliedPosition?.let { b.setAppliedPosition(it.toProto()) }
+    }).build()
     is ReplicationRequestDto.EntryRequest -> ReplicationRequest.newBuilder()
         .setEntry(ReplicaEntryRequest.newBuilder().setRequestLsn(requestLsn).build())
         .build()
@@ -30,7 +42,9 @@ fun ReplicationRequestDto.toProto(): ReplicationRequest = when (this) {
 }
 
 fun ReplicationResponse.toDto(): ReplicationResponseDto = when (responseCase) {
-    ReplicationResponse.ResponseCase.ENTRY -> ReplicationResponseDto.Wal(entry.lsn, entry.toDto())
+    ReplicationResponse.ResponseCase.ENTRY -> ReplicationResponseDto.Wal(entry.lsn, entry.toDto(),
+        if (entry.clusterId.isEmpty()) null else WalIdentity(entry.clusterId, entry.timelineId))
+    ReplicationResponse.ResponseCase.ACCEPTED -> ReplicationResponseDto.Accepted(accepted.history.toHistory(), accepted.protocolVersion)
     ReplicationResponse.ResponseCase.LSN_NOTIFY -> ReplicationResponseDto.LsnNotification(lsnNotify.maxLsn)
     ReplicationResponse.ResponseCase.SESSION_ACCEPTED -> ReplicationResponseDto.SessionAccepted
     ReplicationResponse.ResponseCase.RESPONSE_NOT_SET -> ReplicationResponseDto.Unspecified
@@ -38,8 +52,12 @@ fun ReplicationResponse.toDto(): ReplicationResponseDto = when (responseCase) {
 }
 
 fun ReplicationResponseDto.toProto(): ReplicationResponse = when (this) {
+    is ReplicationResponseDto.Accepted -> ReplicationResponse.newBuilder().setAccepted(ManagedAccepted.newBuilder()
+        .setHistory(history.toProto()).setProtocolVersion(protocolVersion)).build()
     is ReplicationResponseDto.Wal -> ReplicationResponse.newBuilder()
-        .setEntry(entry.toProto(lsn))
+        .setEntry(entry.toProto(lsn).toBuilder().also { b -> identity?.let {
+            b.setClusterId(it.clusterId).setTimelineId(it.timelineId)
+        } })
         .build()
 
     is ReplicationResponseDto.LsnNotification -> ReplicationResponse.newBuilder()
@@ -51,6 +69,17 @@ fun ReplicationResponseDto.toProto(): ReplicationResponse = when (this) {
 
     ReplicationResponseDto.Unspecified -> ReplicationResponse.getDefaultInstance()
 }
+
+fun WalPosition.toProto(): Position = Position.newBuilder().setTimelineId(timelineId).setLsn(lsn).build()
+fun Position.toPosition() = WalPosition(timelineId, lsn)
+fun HistorySnapshot.toProto(): History = History.newBuilder().setClusterId(clusterId)
+    .setActiveTimelineId(activeTimelineId).setJoined(joined).setQuarantined(quarantined)
+    .addAllTimelines(timelines.map { d -> Timeline.newBuilder().setId(d.id).setForkAfterLsn(d.forkAfterLsn)
+        .also { b -> d.parentId?.let { b.setParentId(it) } }.build() })
+    .also { b -> durablePosition?.let { b.setDurablePosition(it.toProto()) } }.build()
+fun History.toHistory() = HistorySnapshot(clusterId, activeTimelineId,
+    timelinesList.map { TimelineDefinition(it.id, if (it.hasParentId()) it.parentId else null, it.forkAfterLsn) },
+    if (hasDurablePosition()) durablePosition.toPosition() else null, joined, quarantined).also(::validateHistory)
 
 private fun ProtoLabel.toDto(): ApiLabel = ApiLabel(name, value)
 

@@ -14,3 +14,11 @@ fun WalEntry.toDto(): WalEntryDto = when (this) {
     is TombstonePayload -> WalEntryDto.Tombstone(labels.toList(), from, to)
     is FlushEntry -> WalEntryDto.Flush(upTo)
 }
+
+fun WalEntryDto.toEntry(): WalEntry = when (this) {
+    is WalEntryDto.Series -> SeriesPayload(entries.map { org.pirsbd.tsdb.wal.mem.SeriesEntry(org.pirsbd.tsdb.api.Labels(it.labels)) })
+    is WalEntryDto.Sample -> SamplePayload(entries.map { org.pirsbd.tsdb.wal.mem.SampleEntry(org.pirsbd.tsdb.api.Labels(it.labels), it.timestamp, it.value) })
+    is WalEntryDto.Tombstone -> TombstonePayload(org.pirsbd.tsdb.api.Labels(labels), from, to)
+    is WalEntryDto.Flush -> FlushEntry(upTo)
+    WalEntryDto.Unspecified -> throw IllegalArgumentException("Unspecified WAL entry")
+}

@@ -1,8 +1,11 @@
 package org.pirsbd.tsdb.replication_component.contract
 
 import org.pirsbd.tsdb.api.Label
+import org.pirsbd.tsdb.wal.*
 
 sealed interface ReplicationRequestDto {
+    data class Hello(val clusterId: String, val history: HistorySnapshot?, val protocolVersion: Int) : ReplicationRequestDto
+    data class Progress(val durablePosition: WalPosition?, val appliedPosition: WalPosition?) : ReplicationRequestDto
     data class EntryRequest(val requestLsn: Long) : ReplicationRequestDto
 
     data class Ack(val ackedLsn: Long) : ReplicationRequestDto
@@ -11,9 +14,10 @@ sealed interface ReplicationRequestDto {
 }
 
 sealed interface ReplicationResponseDto {
+    data class Accepted(val history: HistorySnapshot, val protocolVersion: Int) : ReplicationResponseDto
     data object SessionAccepted : ReplicationResponseDto
 
-    data class Wal(val lsn: Long, val entry: WalEntryDto) : ReplicationResponseDto
+    data class Wal(val lsn: Long, val entry: WalEntryDto, val identity: WalIdentity? = null) : ReplicationResponseDto
 
     data class LsnNotification(val maxLsn: Long) : ReplicationResponseDto
 

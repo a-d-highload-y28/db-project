@@ -37,6 +37,7 @@ class StreamingReplicationClientHandler(
                 sender.send(ReplicationRequestDto.Ack(dto.maxLsn))
             }
             is ReplicationResponseDto.Wal -> applyWal(dto)
+            is ReplicationResponseDto.Accepted,
             ReplicationResponseDto.SessionAccepted -> throw ReplicationProtocolException("Unexpected session acceptance")
             ReplicationResponseDto.Unspecified -> throw ReplicationProtocolException("Unspecified replication response")
         }

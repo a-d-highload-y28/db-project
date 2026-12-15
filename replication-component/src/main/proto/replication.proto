@@ -11,6 +11,8 @@ message ReplicationRequest {
   oneof request {
     ReplicaEntryRequest entry = 1;
     ReplicaAck ack = 2;
+    ManagedHello hello = 3;
+    ReplicaProgress progress = 4;
   }
 }
 
@@ -23,6 +25,7 @@ message ReplicationResponse {
     WalEntry entry = 1;
     PrimaryLsnNotify lsn_notify = 2;
     SessionAccepted session_accepted = 3;
+    ManagedAccepted accepted = 4;
   }
 }
 
@@ -47,6 +50,8 @@ message WalEntry {
   }
 
   int64 lsn = 4;
+  string cluster_id = 6;
+  string timeline_id = 7;
 
   message SeriesEntry {
     repeated SeriesItem entries = 1;
@@ -80,3 +85,21 @@ message WalEntry {
 message ReplicaAck {
   int64 acked_lsn = 1;
 }
+
+message Timeline {
+  string id = 1;
+  optional string parent_id = 2;
+  int64 fork_after_lsn = 3;
+}
+message Position { string timeline_id = 1; int64 lsn = 2; }
+message History {
+  string cluster_id = 1;
+  string active_timeline_id = 2;
+  repeated Timeline timelines = 3;
+  Position durable_position = 4;
+  bool joined = 5;
+  bool quarantined = 6;
+}
+message ManagedHello { string cluster_id = 1; History history = 2; int32 protocol_version = 3; }
+message ManagedAccepted { History history = 1; int32 protocol_version = 2; }
+message ReplicaProgress { Position durable_position = 1; Position applied_position = 2; }

@@ -19,6 +19,9 @@ interface Querier : AutoCloseable {
 }
 
 interface TSDB : AutoCloseable {
+    suspend fun applyReplica(record: org.pirsbd.tsdb.wal.ReplicatedWalRecord) {
+        error("Managed replication is not supported by this database")
+    }
     fun appender(): Appender
     fun querier(range: TimeRange): Querier
     fun delete(range: TimeRange, matchers: List<Matcher>)

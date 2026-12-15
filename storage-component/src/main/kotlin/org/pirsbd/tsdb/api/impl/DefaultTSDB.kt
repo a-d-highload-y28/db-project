@@ -67,6 +67,9 @@ class DefaultTSDB(
     }
 
     override fun appender(): Appender = HeadAppender(wal, ::applyWalEntry, ::autoFlushBound)
+    override suspend fun applyReplica(record: org.pirsbd.tsdb.wal.ReplicatedWalRecord) {
+        (wal as org.pirsbd.tsdb.wal.ManagedWal).submitReplica(record) { entry, _ -> applyWalEntry(entry) }.await()
+    }
 
     private fun applyWalEntry(entry: WalEntry) {
         when (entry) {
