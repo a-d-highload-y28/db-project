@@ -1,7 +1,7 @@
 FROM gradle:9.6.0-jdk21 AS build
 WORKDIR /workdir
 COPY . .
-RUN gradle :service-component:bootJar --no-daemon
+RUN --mount=type=cache,target=/home/gradle/.gradle,sharing=locked gradle :service-component:bootJar --no-daemon
 
 FROM amazoncorretto:21-headless
 WORKDIR /app

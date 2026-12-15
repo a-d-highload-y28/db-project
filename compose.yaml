@@ -1,43 +1,18 @@
-x-replication-keepalive: &replication-keepalive
-  TSDB_KEEPALIVE_TIME: 60s
-  TSDB_KEEPALIVE_TIMEOUT: 20s
-
 services:
-  primary:
+  standalone:
     image: lab4-tsdb:local
     build: .
     environment:
-      <<: *replication-keepalive
-      TSDB_ROLE: primary
+      TSDB_HA_ENABLED: "false"
     ports:
-      - "${TSDB_PRIMARY_HTTP_PORT:-8080}:8080"
+      - "${TSDB_STANDALONE_HTTP_PORT:-8080}:8080"
     volumes:
-      - primary-data:/var/lib/tsdb
+      - standalone-data:/var/lib/tsdb
     healthcheck:
-      test: ["CMD", "bash", "-c", ": >/dev/tcp/127.0.0.1/8080 && : >/dev/tcp/127.0.0.1/9090"]
+      test: ["CMD", "bash", "-c", ": >/dev/tcp/127.0.0.1/8080"]
       interval: 2s
       timeout: 1s
-      retries: 30
-
-  follower:
-    image: lab4-tsdb:local
-    depends_on:
-      primary:
-        condition: service_healthy
-    environment:
-      <<: *replication-keepalive
-      TSDB_ROLE: follower
-      TSDB_PRIMARY_HOST: primary
-      TSDB_PRIMARY_PORT: "9090"
-      TSDB_RETRY_INITIAL_BACKOFF: 3s
-      TSDB_RETRY_MAX_BACKOFF: 15s
-      TSDB_RETRY_MAX_ATTEMPTS: "5"
-      TSDB_REPLICATION_ATTACH_TIMEOUT: 10s
-    ports:
-      - "${TSDB_FOLLOWER_HTTP_PORT:-8081}:8080"
-    volumes:
-      - follower-data:/var/lib/tsdb
+      retries: 60
 
 volumes:
-  primary-data:
-  follower-data:
+  standalone-data:
