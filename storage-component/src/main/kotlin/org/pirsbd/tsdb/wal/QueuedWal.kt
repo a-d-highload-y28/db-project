@@ -11,6 +11,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.pirsbd.tsdb.wal.mem.WalEntry
+import replication.coordination.AuthorityRejected
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -24,25 +25,34 @@ internal class QueuedWal(
     private val afterApply: suspend (Long) -> Unit,
     private val onFatalFailure: (Throwable) -> Unit,
 ) : Wal {
-    private class Pending(
-        val prepare: () -> List<WalEntry>,
-        val apply: (WalEntry, Long) -> Unit,
-        val completion: CompletableDeferred<Long>,
-    )
+    private class Pending(val execute: suspend () -> Unit, val fail: (Throwable) -> Unit)
 
     private val failure = AtomicReference<Throwable?>()
     private val storeClosed = AtomicBoolean()
     private val queue = Channel<Pending>(Channel.UNLIMITED, onUndeliveredElement = {
-        it.completion.completeExceptionally(failure.get() ?: CancellationException("WAL worker stopped"))
+        it.fail(failure.get() ?: CancellationException("WAL worker stopped"))
     })
     private val worker = CoroutineScope(Dispatchers.IO).launch { drain() }
 
     override fun submit(prepare: () -> List<WalEntry>, apply: (WalEntry, Long) -> Unit): Deferred<Long> {
-        val completion = CompletableDeferred<Long>()
+        return serialized {
+            val batch = prepare()
+            check(batch.isNotEmpty()) { "Cannot submit an empty WAL batch" }
+            val lastLsn = store.append(batch)
+            val firstLsn = lastLsn - batch.lastIndex
+            batch.forEachIndexed { index, entry -> apply(entry, firstLsn + index) }
+            afterApply(lastLsn)
+            lastLsn
+        }
+    }
+
+    fun <T> serialized(action: suspend () -> T): Deferred<T> {
+        val completion = CompletableDeferred<T>()
+        val pending = Pending({ completion.complete(action()); Unit }, { completion.completeExceptionally(it); Unit })
         val stopped = failure.get()
         if (stopped != null) {
             completion.completeExceptionally(stopped)
-        } else if (queue.trySend(Pending(prepare, apply, completion)).isFailure) {
+        } else if (queue.trySend(pending).isFailure) {
             completion.completeExceptionally(checkNotNull(failure.get()))
         }
         return completion
@@ -54,18 +64,16 @@ internal class QueuedWal(
         for (pending in queue) {
             try {
                 failure.get()?.let { throw it }
-                val batch = pending.prepare()
-                check(batch.isNotEmpty()) { "Cannot submit an empty WAL batch" }
-                val lastLsn = store.append(batch)
-                val firstLsn = lastLsn - batch.lastIndex
-                batch.forEachIndexed { index, entry -> pending.apply(entry, firstLsn + index) }
-                afterApply(lastLsn)
-                pending.completion.complete(lastLsn)
+                pending.execute()
             } catch (cause: Throwable) {
+                if (cause is AuthorityRejected || cause is IllegalArgumentException) {
+                    pending.fail(cause)
+                    continue
+                }
                 val cancelled = cause is CancellationException &&
                     (failure.get() === cause || !currentCoroutineContext().isActive)
                 stop(cause, fatal = !cancelled)
-                pending.completion.completeExceptionally(cause)
+                pending.fail(cause)
                 return
             }
         }
@@ -79,7 +87,7 @@ internal class QueuedWal(
         queue.close()
         while (true) {
             val pending = queue.tryReceive().getOrNull() ?: return
-            pending.completion.completeExceptionally(cause)
+            pending.fail(cause)
         }
     }
 

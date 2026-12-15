@@ -2,6 +2,8 @@ package org.pirsbd.tsdb.wal.disk
 
 import org.pirsbd.tsdb.api.Label
 import org.pirsbd.tsdb.api.Labels
+import org.pirsbd.tsdb.wal.WalIdentity
+import org.pirsbd.tsdb.wal.requireUuid
 import org.pirsbd.tsdb.wal.mem.FlushEntry
 import org.pirsbd.tsdb.wal.mem.SampleEntry
 import org.pirsbd.tsdb.wal.mem.SamplePayload
@@ -31,9 +33,10 @@ internal object WalBatchCodec {
     private const val FLUSH = 4
 
     data class Encoded(val bytes: ByteArray, val definitions: List<Labels>)
-    data class Decoded(val firstLsn: Long, val definitions: List<Labels>, val entries: List<WalEntry>)
+    data class Decoded(val firstLsn: Long, val definitions: List<Labels>, val entries: List<WalEntry>, val identity: WalIdentity? = null)
 
-    fun encode(firstLsn: Long, entries: List<WalEntry>, knownIds: Map<Labels, Long>): Encoded {
+    fun encode(firstLsn: Long, entries: List<WalEntry>, knownIds: Map<Labels, Long>, identity: WalIdentity? = null): Encoded {
+        identity?.let { requireUuid(it.clusterId); requireUuid(it.timelineId) }
         val newIds = linkedMapOf<Labels, Long>()
         fun seriesId(labels: Labels): Long {
             (knownIds[labels] ?: newIds[labels])?.let { return it }
@@ -52,8 +55,9 @@ internal object WalBatchCodec {
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use { output ->
             output.writeInt(MAGIC)
-            output.writeByte(VERSION)
+            output.writeByte(if (identity == null) VERSION else 2)
             output.writeLong(firstLsn)
+            identity?.let { output.writeText(it.clusterId); output.writeText(it.timelineId) }
             output.writeInt(newIds.size)
             for ((labels, id) in newIds) {
                 output.writeLong(id)
@@ -96,10 +100,16 @@ internal object WalBatchCodec {
     fun decode(bytes: ByteArray, knownSeries: List<Labels>, firstSeriesId: Int): Decoded {
         val input = ByteBuffer.wrap(bytes)
         try {
-            if (input.int != MAGIC || input.get().toInt() != VERSION) {
+            if (input.int != MAGIC) {
                 throw IOException("Invalid WAL batch magic or version")
             }
+            val version = input.get().toInt()
+            if (version !in 1..2) throw IOException("Invalid WAL batch version")
             val firstLsn = input.long
+            val identity = if (version == 2) WalIdentity(input.readText(), input.readText()).also {
+                try { requireUuid(it.clusterId); requireUuid(it.timelineId) }
+                catch (e: IllegalArgumentException) { throw IOException("Invalid WAL identity", e) }
+            } else null
             val definitions = List(input.readCount("series definitions", 12)) { index ->
                 if (input.long != firstSeriesId.toLong() + index) throw IOException("Out-of-order WAL series ID")
                 val labels = input.readLabels()
@@ -137,7 +147,7 @@ internal object WalBatchCodec {
                 }
             }
             if (input.hasRemaining()) throw IOException("Trailing bytes in WAL batch")
-            return Decoded(firstLsn, definitions, entries)
+            return Decoded(firstLsn, definitions, entries, identity)
         } catch (e: BufferUnderflowException) {
             throw IOException("Short WAL batch payload", e)
         } catch (e: CharacterCodingException) {

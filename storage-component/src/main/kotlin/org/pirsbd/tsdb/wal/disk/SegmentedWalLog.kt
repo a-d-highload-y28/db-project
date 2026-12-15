@@ -2,6 +2,8 @@ package org.pirsbd.tsdb.wal.disk
 
 import org.pirsbd.tsdb.api.Labels
 import org.pirsbd.tsdb.wal.WalRecord
+import org.pirsbd.tsdb.wal.WalIdentity
+import org.pirsbd.tsdb.wal.ReplicatedWalRecord
 import org.pirsbd.tsdb.wal.disk.WalFrames.readAt
 import org.pirsbd.tsdb.wal.mem.WalEntry
 import java.io.IOException
@@ -33,6 +35,7 @@ internal class SegmentedWalLog(
         val offset: Long,
         val endOffset: Long,
         val firstSeriesId: Int,
+        val identity: WalIdentity? = null,
     )
 
     private data class SegmentTail(val number: Long, val offset: Long, val sealed: Boolean = false)
@@ -67,12 +70,12 @@ internal class SegmentedWalLog(
     val nextLsn: Long
         get() = state.read { next }
 
-    fun append(entries: List<WalEntry>): Long = writer.withLock {
+    fun append(entries: List<WalEntry>, identity: WalIdentity? = null): Long = writer.withLock {
         checkOpen()
         appendFailure?.let { throw IllegalStateException("WAL stopped after a failed append", it) }
         require(entries.isNotEmpty()) { "Cannot append an empty WAL batch" }
         val lastLsn = lastLsn(next, entries.size)
-        val encoded = WalBatchCodec.encode(next, entries, seriesIds)
+        val encoded = WalBatchCodec.encode(next, entries, seriesIds, identity)
         val current = tail
         val rotate = current != null && current.offset > 0 && (
             current.sealed || WalFrames.endOffset(WalFrames.firstOffset(current.offset), encoded.bytes.size) > segmentSize
@@ -96,7 +99,7 @@ internal class SegmentedWalLog(
             }
             if (create) syncDirectory(directoryLock.path)
             state.write {
-                publish(Location(next, lastLsn, segment, start, end, series.size), encoded.definitions)
+                publish(Location(next, lastLsn, segment, start, end, series.size, identity), encoded.definitions)
             }
             tail = SegmentTail(segment, end)
         } catch (failure: Throwable) {
@@ -116,6 +119,15 @@ internal class SegmentedWalLog(
             readIndexed(it, location).entries[(lsn - location.firstLsn).toInt()]
         }
     }
+
+    fun identityAt(lsn: Long): WalIdentity? = state.read {
+        val exact = index.binarySearchBy(lsn) { it.firstLsn }
+        val location = index.getOrNull(if (exact < 0) -exact - 2 else exact)
+        location?.takeIf { lsn <= it.lastLsn }?.identity
+    }
+
+    fun getRecord(lsn: Long): ReplicatedWalRecord? =
+        identityAt(lsn)?.let { identity -> getAt(lsn)?.let { ReplicatedWalRecord(identity, lsn, it) } }
 
     fun replay(apply: (WalRecord) -> Unit) {
         val count = state.read {
@@ -235,7 +247,7 @@ internal class SegmentedWalLog(
                     throw IOException("Duplicate WAL series definition at LSN $next")
                 }
                 val lastLsn = lastLsn(next, decoded.entries.size)
-                publish(Location(next, lastLsn, segment, offset, batch.endOffset, series.size), decoded.definitions)
+                publish(Location(next, lastLsn, segment, offset, batch.endOffset, series.size, decoded.identity), decoded.definitions)
                 offset = batch.endOffset
             } catch (e: WalFrames.IncompleteTail) {
                 if (!final) throw e
