@@ -20,10 +20,7 @@ class TsdbServerConfiguration {
 
     @Bean
     fun walFactory(config: ReplicationConfig, hook: PostApplyHook?, storage: TsdbConfig): WalFactory {
-        val afterApply: suspend (Long) -> Unit = when (config.role) {
-            NodeRole.PRIMARY -> checkNotNull(hook)::afterApply
-            NodeRole.FOLLOWER -> { _ -> }
-        }
+        val afterApply: suspend (Long) -> Unit = hook?.let { it::afterApply } ?: { _ -> }
         return PersistentWalFactory(Path.of(storage.directory), afterApply, ::panicOnWalFailure)
     }
 }

@@ -33,17 +33,13 @@ class ServerWiringTest {
     @Autowired
     private lateinit var context: ApplicationContext
 
-    @Autowired
-    private lateinit var grpcServer: GrpcServerLifecycle
-
     @Value("\${local.server.port}")
     private var httpPort = 0
 
     @Test
-    fun `both listeners start and a write without an attached follower is applied locally`() = runBlocking {
+    fun `standalone HTTP listener starts and a local write is applied`() = runBlocking {
         assertEquals(1, context.getBeansOfType(DbInstanceProvider::class.java).size)
         val wal = context.getBeansOfType(Wal::class.java).values.single()
-        assertTrue(grpcServer.port > 0)
 
         HttpClient.newHttpClient().use { http ->
             val base = "http://localhost:$httpPort"

@@ -8,7 +8,6 @@ import org.springframework.stereotype.Component
 import replication.coordination.PostApplyHook
 import replication.coordination.PrimaryNode
 
-@Component
 @PrimaryNode
 class PrimaryClientBus : PostApplyHook {
     private sealed interface Mode {

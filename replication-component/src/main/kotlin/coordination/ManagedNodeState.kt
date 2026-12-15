@@ -83,6 +83,10 @@ class ManagedNodeState(
     @Synchronized fun quarantined(reason: String) {
         generation++; mode = NodeMode.DIVERGED; deadline = 0; connected = false; this.reason = reason
     }
+    @Synchronized fun forceFence(reason: String) {
+        if (mode != NodeMode.DIVERGED) { generation++; mode = NodeMode.FENCED; deadline = 0; this.reason = reason }
+        connected = false
+    }
 
     private fun expire() {
         if (mode == NodeMode.PRIMARY && clock.nowNanos() - deadline >= 0) {

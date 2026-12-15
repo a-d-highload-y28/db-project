@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service
 import replication.coordination.PrimaryNode
 import replication.handlers.primary.PrimaryHandler
 
-@Service
 @PrimaryNode
 class PrimaryReplicationHandler(
     private val handler: PrimaryHandler,

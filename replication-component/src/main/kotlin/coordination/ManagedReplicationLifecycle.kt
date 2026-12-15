@@ -183,6 +183,7 @@ class ManagedReplicationLifecycle(
     }
 
     private suspend fun stopFollower() { follower?.cancelAndJoin(); follower = null; wal.barrier() }
+    suspend fun disconnect() = stopFollower()
     override fun close() { runBlocking { stopFollower() }; scope.cancel() }
 }
 

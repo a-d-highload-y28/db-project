@@ -6,7 +6,6 @@ import org.pirsbd.tsdb.wal.Wal
 import org.springframework.stereotype.Service
 import replication.coordination.PrimaryNode
 
-@Service
 @PrimaryNode
 class DefaultPrimaryHandler(
     private val wal: Wal,

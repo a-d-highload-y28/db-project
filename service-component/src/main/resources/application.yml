@@ -13,6 +13,9 @@ spring:
           without-calls: false
 
 tsdb:
+  ha:
+    enabled: ${TSDB_HA_ENABLED:false}
+    control-token: ${TSDB_HA_CONTROL_TOKEN:}
   config:
     directory: ${DB_DIRECTORY:/var/lib/tsdb}
   replication:

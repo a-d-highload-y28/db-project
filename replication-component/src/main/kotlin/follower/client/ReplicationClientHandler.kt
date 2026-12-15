@@ -23,7 +23,6 @@ fun interface ReplicationRequestSender {
     suspend fun send(request: ReplicationRequestDto)
 }
 
-@Service
 @FollowerNode
 class StreamingReplicationClientHandler(
     private val replicaState: FollowerReplicationState,

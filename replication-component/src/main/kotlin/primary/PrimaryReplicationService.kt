@@ -14,7 +14,6 @@ import org.pirsbd.tsdb.replication_component.contract.toProto
 import org.springframework.stereotype.Service
 import replication.coordination.PrimaryNode
 
-@Service
 @PrimaryNode
 class PrimaryReplicationService(
     private val bus: PrimaryClientBus? = null,

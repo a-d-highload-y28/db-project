@@ -10,7 +10,6 @@ import org.pirsbd.tsdb.replication_component.contract.toProto
 import org.springframework.stereotype.Component
 import replication.coordination.FollowerNode
 
-@Component
 @FollowerNode
 class ReplicationClientBus : ReplicationRequestSender {
     private val outgoing: Channel<ReplicationRequest> =

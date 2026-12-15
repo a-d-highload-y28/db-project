@@ -9,7 +9,6 @@ import replication.coordination.ReplicaStopReason
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
-@Component
 @FollowerNode
 class FollowerReplicationState : ReplicaAccess {
     private val advertisedLsn = AtomicLong(-1L)

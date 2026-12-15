@@ -14,7 +14,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import replication.coordination.FollowerNode
 
-@Service
 @FollowerNode
 class DefaultReplicaHandler(private val db: TSDB) : ReplicaHandler {
     @Autowired

@@ -72,7 +72,7 @@ class ReplicationKeepaliveTest {
     }
 
     private fun start(role: String, vararg args: String): ConfigurableApplicationContext =
-        SpringApplicationBuilder(TsdbServerApplication::class.java).run(
+        SpringApplicationBuilder(TsdbServerApplication::class.java, LegacyTransportTestConfiguration::class.java).run(
             "--server.port=0",
             "--spring.grpc.server.port=0",
             "--tsdb.config.directory=${directory.resolve(role)}",

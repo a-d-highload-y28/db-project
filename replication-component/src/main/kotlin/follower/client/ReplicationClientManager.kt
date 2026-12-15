@@ -27,7 +27,6 @@ import replication.coordination.FollowerNode
 import replication.coordination.ReplicaStopReason
 import java.util.concurrent.TimeUnit
 
-@Service
 @FollowerNode
 class ReplicationClientManager(
     config: ReplicationConfig,

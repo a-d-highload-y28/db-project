@@ -5,10 +5,11 @@ import org.springframework.web.bind.annotation.RestController
 import replication.coordination.FollowerNode
 import replication.coordination.ReplicaAccess
 import replication.coordination.ReplicaStatus
+import replication.coordination.ReplicaState
+import coordination.ManagedNodeState
 
 @RestController
-@FollowerNode
-class ReplicationStatusController(private val replica: ReplicaAccess) {
+class ReplicationStatusController(private val replica: ReplicaAccess?, private val managed: ManagedNodeState?) {
     @GetMapping("/replication/status")
-    fun status(): ReplicaStatus = replica.status()
+    fun status(): Any = managed?.status() ?: replica?.status() ?: ReplicaStatus(ReplicaState.DISCONNECTED, null, -1)
 }
