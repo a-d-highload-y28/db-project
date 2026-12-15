@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.pirsbd.tsdb.wal.mem.WalEntry
 import replication.coordination.AuthorityRejected
+import replication.coordination.MutationAuthority
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -28,6 +29,10 @@ internal class QueuedWal(
     private class Pending(val execute: suspend () -> Unit, val fail: (Throwable) -> Unit)
 
     private val failure = AtomicReference<Throwable?>()
+    @Volatile private var authority: Pair<MutationAuthority, () -> Long>? = null
+    fun bindAuthority(authority: MutationAuthority, generation: () -> Long) {
+        this.authority = authority to generation
+    }
     private val storeClosed = AtomicBoolean()
     private val queue = Channel<Pending>(Channel.UNLIMITED, onUndeliveredElement = {
         it.fail(failure.get() ?: CancellationException("WAL worker stopped"))
@@ -35,13 +40,19 @@ internal class QueuedWal(
     private val worker = CoroutineScope(Dispatchers.IO).launch { drain() }
 
     override fun submit(prepare: () -> List<WalEntry>, apply: (WalEntry, Long) -> Unit): Deferred<Long> {
+        val guard = authority
+        val generation = guard?.second?.invoke()
         return serialized {
+            fun checkAuthority() { if (guard != null) guard.first.check(checkNotNull(generation)) }
+            checkAuthority()
             val batch = prepare()
             check(batch.isNotEmpty()) { "Cannot submit an empty WAL batch" }
+            checkAuthority()
             val lastLsn = store.append(batch)
             val firstLsn = lastLsn - batch.lastIndex
             batch.forEachIndexed { index, entry -> apply(entry, firstLsn + index) }
             afterApply(lastLsn)
+            checkAuthority()
             lastLsn
         }
     }

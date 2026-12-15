@@ -31,6 +31,8 @@ class PersistentWal private constructor(
     ) : this(openStore(directory, force), afterApply, onFatalFailure)
 
     internal fun replay(apply: (WalRecord) -> Unit) = store.log.replay(apply)
+    fun bindAuthority(authority: replication.coordination.MutationAuthority, generation: () -> Long) =
+        queue.bindAuthority(authority, generation)
     override fun submit(prepare: () -> List<WalEntry>, apply: (WalEntry, Long) -> Unit) = queue.submit(prepare, apply)
     override suspend fun getAt(lsn: Long): WalEntry? = queue.getAt(lsn)
     override fun close() = queue.close()
