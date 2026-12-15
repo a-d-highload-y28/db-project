@@ -98,6 +98,25 @@ def faults(project):
         wait("daemon restart rejoin", lambda: joined(project))
         snapshot(project, "daemon kill and finite grant expiry")
 
+        # Control-only loss is NOT proof the old DB has stopped writing.
+        # The daemon still reaches etcd, but must leave its lease to expire if fencing fails.
+        leader = ready(project)
+        original_owner = etcd_leader(project)
+        detach(daemon(leader), "pair-" + leader[-1])
+        detach(daemon(leader), "replication")
+        expiry_deadline = time.monotonic() + 15
+        while state(leader)["mode"] == "PRIMARY":
+            owner = etcd_leader(project)
+            assert owner and owner["createRevision"] == original_owner["createRevision"], (
+                "Leadership was released before the unreachable DB's grant expired", statuses(), owner)
+            assert time.monotonic() < expiry_deadline, statuses()
+            time.sleep(0.1)
+        assert http(leader, "/fault_probe", "PUT", {"at": 4, "value": 4})[0] == 503
+        wait("control-path loss lease expiry promotion", lambda: ready(project) == other(leader))
+        restore()
+        wait("control-path restoration rejoin", lambda: joined(project))
+        snapshot(project, "unreachable control path retains ownership until safe expiry")
+
         # An internal etcd election is not a TSDB tenure change.
         leader = ready(project)
         before = etcd_leader(project)

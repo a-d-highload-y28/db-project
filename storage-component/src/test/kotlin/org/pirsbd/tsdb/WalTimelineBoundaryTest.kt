@@ -17,6 +17,15 @@ class WalTimelineBoundaryTest {
     private val cluster = UUID.randomUUID().toString()
     private val root = TimelineDefinition(UUID.randomUUID().toString(), null, -1)
 
+    @Test fun `empty volume identity survives reopen without joining or restoring write authority`() {
+        val first = PersistentWal(directory).use { wal -> assertNull(wal.history()); wal.storageId() }
+        PersistentWal(directory).use { wal ->
+            assertEquals(first, wal.storageId())
+            assertNull(wal.history())
+        }
+        PersistentWal(directory.resolve("other")).use { wal -> assertNotEquals(first, wal.storageId()) }
+    }
+
     @Test fun `crash boundary before first child batch recovers the inherited durable tip`(): Unit = runBlocking {
         val child = TimelineDefinition(UUID.randomUUID().toString(), root.id, 0)
         PersistentWal(directory).use { wal ->

@@ -27,7 +27,8 @@ class HaLoop(
             if (status.mode == NodeMode.DIVERGED || status.history?.quarantined == true) {
                 abandon("quarantined"); return@withLock
             }
-            coordinator.publishMember(MemberStatus(settings.nodeId, status.bootId, status.mode, status.history))
+            val member = MemberStatus(settings.nodeId, status.bootId, status.mode, status.history, status.storageId)
+            coordinator.publishMember(member)
             val token = held
             if (token != null) {
                 if (status.mode != NodeMode.PRIMARY || status.token != token || view.leader?.timelineId != token.timelineId ||
@@ -68,7 +69,8 @@ class HaLoop(
                 return@withLock
             }
             followingTimeline = null
-            val bootstrap = !view.initialized
+            val recoveringBootstrap = canRecoverBootstrap(member, view, settings)
+            val bootstrap = !view.initialized || recoveringBootstrap
             if (bootstrap && (settings.nodeId != settings.bootstrapNodeId || status.history != null)) return@withLock
             if (!bootstrap && status.history?.joined != true) return@withLock
             val frozen = db.freeze(FreezeRequest(status.bootId, status.controlSequence + 1))
@@ -77,8 +79,9 @@ class HaLoop(
             if (!bootstrap && (frozen.history == null || relation(checkNotNull(frozen.history), latest) !in
                     listOf(HistoryRelation.BEHIND, HistoryRelation.MATCHED))) return@withLock
             val parent = frozen.history?.let(::promotionParent)
-            val definition = TimelineDefinition(UUID.randomUUID().toString(), parent, frozen.history?.durablePosition?.lsn ?: -1)
-            val claim = coordinator.tryAcquire(MemberStatus(settings.nodeId, status.bootId, NodeMode.FENCED, frozen.history),
+            val definition = if (recoveringBootstrap) latest.timelines.single { it.id == latest.head }
+                else TimelineDefinition(UUID.randomUUID().toString(), parent, frozen.history?.durablePosition?.lsn ?: -1)
+            val claim = coordinator.tryAcquire(MemberStatus(settings.nodeId, status.bootId, NodeMode.FENCED, frozen.history, status.storageId),
                 definition, latest.headRevision, bootstrap) ?: return@withLock
             held = claim.token
             db.promote(PromoteRequest(status.bootId, status.controlSequence + 2, frozen.generation,
@@ -113,8 +116,10 @@ class HaLoop(
         if (status.mode != NodeMode.DIVERGED) db.fence(FenceRequest(status.bootId, status.controlSequence + 1, status.generation, status.token, reason))
     }
     private suspend fun abandon(reason: String) {
-        runCatching { fence(reason) }
-        held?.let { runCatching { coordinator.release(it) } }
+        val drained = runCatching { fence(reason) }.isSuccess
+        // A control-path failure is not proof the old DB stopped writing. Leave its
+        // lease in place (without renewal) until expiry instead of exposing an early vacancy.
+        if (drained) held?.let { runCatching { coordinator.release(it) } }
         held = null; followingTimeline = null
     }
     suspend fun run(): Unit = coroutineScope {

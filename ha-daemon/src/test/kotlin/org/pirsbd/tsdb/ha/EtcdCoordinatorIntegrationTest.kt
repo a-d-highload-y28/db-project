@@ -9,6 +9,26 @@ import kotlin.test.*
 
 @Tag("etcd-integration")
 class EtcdCoordinatorIntegrationTest {
+    @Test fun `unfinished bootstrap is recoverable only by original storage identity before first READY`(): Unit = runBlocking {
+        val config = settings(endpoints = System.getenv("ETCD_ENDPOINTS")!!.split(","))
+        EtcdCoordinator(config).use { coordinator ->
+            val root = TimelineDefinition(UUID.randomUUID().toString(), null, -1)
+            val member = MemberStatus(config.nodeId, UUID.randomUUID().toString(), NodeMode.FENCED, null, UUID.randomUUID().toString())
+            val first = coordinator.tryAcquire(member, root, null, true)!!
+            assertTrue(coordinator.release(first.token))
+            val pending = coordinator.readView()
+            assertFalse(pending.bootstrapIntent!!.completed)
+            assertNull(coordinator.tryAcquire(member.copy(storageId = UUID.randomUUID().toString()), root, pending.headRevision, true))
+            val recovered = coordinator.tryAcquire(member.copy(bootId = UUID.randomUUID().toString()), root, pending.headRevision, true)!!
+            assertEquals(pending.headRevision, coordinator.readView().headRevision)
+            assertEquals(1, coordinator.readView().timelines.size)
+            assertTrue(coordinator.publishReady(recovered.token))
+            assertTrue(coordinator.readView().bootstrapIntent!!.completed)
+            assertTrue(coordinator.release(recovered.token))
+            assertNull(coordinator.tryAcquire(member, root, pending.headRevision, true))
+        }
+    }
+
     @Test fun `atomic initialization concurrent ownership and stale tokens preserve permanent history`(): Unit = runBlocking {
         val endpoints = System.getenv("ETCD_ENDPOINTS")?.split(",") ?: error("ETCD_ENDPOINTS required")
         val config = settings(endpoints = endpoints)
@@ -16,7 +36,7 @@ class EtcdCoordinatorIntegrationTest {
         EtcdCoordinator(config).use { a ->
             EtcdCoordinator(other).use { b ->
                 val root = TimelineDefinition(UUID.randomUUID().toString(), null, -1)
-                val ma = MemberStatus(config.nodeId, UUID.randomUUID().toString(), NodeMode.FENCED, null)
+                val ma = MemberStatus(config.nodeId, UUID.randomUUID().toString(), NodeMode.FENCED, null, UUID.randomUUID().toString())
                 val mb = ma.copy(nodeId = other.nodeId)
                 assertNull(b.tryAcquire(mb, root, null, true))
                 val results = coroutineScope { listOf(

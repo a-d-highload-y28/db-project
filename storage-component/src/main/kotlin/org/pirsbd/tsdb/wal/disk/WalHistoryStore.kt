@@ -16,6 +16,22 @@ internal class WalHistoryStore(
     @Volatile private var current: HistorySnapshot? = read()
     fun load(): HistorySnapshot? = current
 
+    /** Stable volume identity, not a boot ID or write authority. Created before campaigning. */
+    fun storageId(): String {
+        val identityPath = directory.resolve("node-id")
+        if (Files.exists(identityPath)) return Files.readString(identityPath).also(::requireUuid)
+        val id = java.util.UUID.randomUUID().toString()
+        val temporary = directory.resolve("node-id.tmp")
+        FileChannel.open(temporary, CREATE, TRUNCATE_EXISTING, WRITE).use {
+            val bytes = ByteBuffer.wrap(id.toByteArray())
+            while (bytes.hasRemaining()) it.write(bytes)
+            it.force(true)
+        }
+        Files.move(temporary, identityPath, StandardCopyOption.ATOMIC_MOVE)
+        FileChannel.open(directory, READ).use { it.force(true) }
+        return id
+    }
+
     fun install(clusterId: String, definition: TimelineDefinition, joined: Boolean) {
         val old = current
         require(old == null || old.clusterId == clusterId) { "Foreign cluster" }

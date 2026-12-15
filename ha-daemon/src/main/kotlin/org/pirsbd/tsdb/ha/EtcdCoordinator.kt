@@ -34,33 +34,47 @@ class EtcdCoordinator(
         // A single linearizable range read gives one consistent cluster/head/leader snapshot.
         val entries = kv.get(key(""), GetOption.builder().isPrefix(true).build()).bounded().kvs
             .associateBy { it.key.toString(UTF_8).removePrefix(prefix) }
-        val initialized = entries["cluster"]?.let { it.value.toString(UTF_8) == settings.clusterId } ?: false
-        require(entries["cluster"] == null || initialized) { "Foreign cluster initialization record" }
+        val initialization = entries["cluster"]?.let { decode(it, ClusterInitialization::class.java) }
+        require(initialization == null || initialization.clusterId == settings.clusterId) { "Foreign cluster initialization record" }
+        val initialized = initialization != null
         return ClusterView(settings.clusterId, initialized, entries["head"]?.value?.toString(UTF_8), entries["head"]?.modRevision,
             entries.filterKeys { it.startsWith("timelines/") }.values.map { decode(it, TimelineDefinition::class.java) },
-            entries["leader"]?.let { decode(it, LeaderRecord::class.java) })
+            entries["leader"]?.let { decode(it, LeaderRecord::class.java) }, initialization?.bootstrapIntent)
     }
 
     override suspend fun tryAcquire(member: MemberStatus, definition: TimelineDefinition, expectedHeadRevision: Long?, bootstrap: Boolean): LeadershipClaim? {
         require(member.nodeId == settings.nodeId)
         if (member.mode == NodeMode.DIVERGED || member.history?.quarantined == true) return null
-        if (bootstrap && (settings.nodeId != settings.bootstrapNodeId || definition.parentId != null || expectedHeadRevision != null)) return null
+        if (bootstrap && (settings.nodeId != settings.bootstrapNodeId || definition.parentId != null || member.storageId == null)) return null
         if (!bootstrap && (member.history?.joined != true || definition.parentId == null || expectedHeadRevision == null)) return null
         requireUuid(definition.id)
         val start = clock.nowNanos()
+        val recovery = bootstrap && expectedHeadRevision != null
+        val existingCluster = kv.get(key("cluster")).bounded().kvs.singleOrNull()
+        if (recovery) {
+            val view = readView()
+            if (!canRecoverBootstrap(member, view, settings) ||
+                view.timelines.singleOrNull { it.id == view.head } != definition) return null
+        } else if (bootstrap && existingCluster != null) return null
+        if (!bootstrap) {
+            if (existingCluster == null || decode(existingCluster, ClusterInitialization::class.java).clusterId != settings.clusterId) return null
+        }
         val lease = leases.grant(settings.leaseTtlSeconds).bounded().id
         val record = LeaderRecord(settings.nodeId, settings.dbHttpAddress, settings.dbReplicationAddress, definition.id, LeaderPhase.PROMOTING)
         val predicates = mutableListOf(Cmp(leaderKey, Cmp.Op.EQUAL, CmpTarget.version(0)),
-            Cmp(key("timelines/${definition.id}"), Cmp.Op.EQUAL, CmpTarget.version(0)))
+            Cmp(key("timelines/${definition.id}"), Cmp.Op.EQUAL,
+                if (recovery) CmpTarget.value(bytes(definition)) else CmpTarget.version(0)))
         predicates += if (expectedHeadRevision == null) Cmp(key("head"), Cmp.Op.EQUAL, CmpTarget.version(0))
             else Cmp(key("head"), Cmp.Op.EQUAL, CmpTarget.modRevision(expectedHeadRevision))
-        predicates += if (bootstrap) Cmp(key("cluster"), Cmp.Op.EQUAL, CmpTarget.version(0))
-            else Cmp(key("cluster"), Cmp.Op.EQUAL, CmpTarget.value(ByteSequence.from(settings.clusterId, UTF_8)))
-        val puts = mutableListOf(
-            Op.put(leaderKey, bytes(record), PutOption.builder().withLeaseId(lease).build()),
-            Op.put(key("head"), ByteSequence.from(definition.id, UTF_8), PutOption.DEFAULT),
-            Op.put(key("timelines/${definition.id}"), bytes(definition), PutOption.DEFAULT))
-        if (bootstrap) puts += Op.put(key("cluster"), ByteSequence.from(settings.clusterId, UTF_8), PutOption.DEFAULT)
+        predicates += if (bootstrap && !recovery) Cmp(key("cluster"), Cmp.Op.EQUAL, CmpTarget.version(0))
+            else Cmp(key("cluster"), Cmp.Op.EQUAL, CmpTarget.value(checkNotNull(existingCluster).value))
+        val puts = mutableListOf(Op.put(leaderKey, bytes(record), PutOption.builder().withLeaseId(lease).build()))
+        if (!recovery) {
+            puts += Op.put(key("head"), ByteSequence.from(definition.id, UTF_8), PutOption.DEFAULT)
+            puts += Op.put(key("timelines/${definition.id}"), bytes(definition), PutOption.DEFAULT)
+        }
+        if (bootstrap && !recovery) puts += Op.put(key("cluster"), bytes(ClusterInitialization(settings.clusterId,
+            BootstrapIntent(checkNotNull(member.storageId), settings.nodeId, definition.id, false))), PutOption.DEFAULT)
         try {
             val result = kv.txn().If(*predicates.toTypedArray()).Then(*puts.toTypedArray()).commit().bounded()
             if (!result.isSucceeded) { leases.revoke(lease).bounded(); return null }
@@ -96,8 +110,13 @@ class EtcdCoordinator(
     override suspend fun publishReady(token: LeadershipToken): Boolean {
         val value = owner(token) ?: return false
         val updated = decode(value, LeaderRecord::class.java).copy(phase = LeaderPhase.READY)
-        return kv.txn().If(*predicates(value)).Then(
-            Op.put(leaderKey, bytes(updated), PutOption.builder().withLeaseId(token.leaseId).build())).commit().bounded().isSucceeded
+        val cluster = kv.get(key("cluster")).bounded().kvs.singleOrNull() ?: return false
+        val initialization = decode(cluster, ClusterInitialization::class.java)
+        val operations = mutableListOf(Op.put(leaderKey, bytes(updated), PutOption.builder().withLeaseId(token.leaseId).build()))
+        if (!initialization.bootstrapIntent.completed) operations += Op.put(key("cluster"),
+            bytes(initialization.copy(bootstrapIntent = initialization.bootstrapIntent.copy(completed = true))), PutOption.DEFAULT)
+        return kv.txn().If(*predicates(value), Cmp(key("cluster"), Cmp.Op.EQUAL, CmpTarget.value(cluster.value)))
+            .Then(*operations.toTypedArray()).commit().bounded().isSucceeded
     }
 
     override suspend fun release(token: LeadershipToken): Boolean {

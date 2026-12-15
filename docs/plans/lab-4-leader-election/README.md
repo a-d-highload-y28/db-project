@@ -12,6 +12,8 @@
 
 **Approval status:** The mode split is approved: HA disabled means standalone/disconnected operation; HA enabled extends the existing replication machinery with managed reconnect, role switching, and failover. Preserving legacy connect-once primary/follower startup modes is no longer a requirement. The remaining implementation proposals, including the Kotlin daemon, initial two-database topology, and timing values below, still require review; permission to update these documents does not authorize implementation.
 
+**Implementation authorization:** Subsequently authorized by the user's “Using the plan, complete the task” request. Work is isolated on `feat/lab-4-leader-election`. Review refinements: control processing consumes the DB-local grant budget from request entry; an unconfirmed local fence never permits early leader-key release. Incomplete first bootstrap is recoverable only for the original fsynced storage identity, conditionally bound to the permanent pending root; first READY permanently closes this exception. This does not allow an arbitrary empty node to initialize an established cluster or revive a writable tenure.
+
 ## Subtasks
 
 Read this overview first, then execute the numbered documents sequentially. Every subtask inherits the global constraints, design baseline, and completion criteria below.

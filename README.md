@@ -81,6 +81,13 @@ docker compose -p tsdb-standalone-poc down
 БД или Docker socket; только он обращается к etcd. Используйте отдельное новое
 имя Compose-проекта, не тома от standalone/старой репликации.
 
+До первой попытки bootstrap БД fsync-сохраняет identity тома в `wal/node-id`.
+Постоянный initialization record в etcd связывает pending root с этим identity
+и node A. Если первая установка root не завершилась, только тот же том может
+восстановить pending bootstrap после рестарта; другой пустой том — не может.
+Первый READY атомарно закрывает этот recovery-путь навсегда. Writable tenure
+не восстанавливается: узел с уже установленной history проходит новую promotion.
+
 ```bash
 export HA_A_TOKEN="$(openssl rand -hex 32)"
 export HA_B_TOKEN="$(openssl rand -hex 32)"
@@ -131,6 +138,10 @@ DB grant не более 10 s. Умерший daemon не позволяет о�
 писать бесконечно. Это cooperative self-fencing, **не production watchdog**:
 произвольные паузы процесса, неограниченные задержки доставки и in-flight
 записи вне гарантии; уже записанный abandoned suffix не отменяется.
+Ожидание control mutex/WAL/fsync расходует grant с момента приёма команды
+БД; медленная установка timeline не начинает новый полный grant. Если
+daemon не может подтвердить локальный fence/drain, он прекращает renew, но
+не освобождает leader key раньше естественного истечения lease.
 Потеря etcd quorum закрывает запись. Нет rewind/repair/reseed, multi-writer,
 общего freshest-replica алгоритма или zero-data-loss обещания.
 Два DB-контейнера демонстрируют единственного surviving replica-кандидата,

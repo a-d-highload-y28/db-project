@@ -24,6 +24,7 @@ data class ManagedNodeStatus(
     val remainingGrantMillis: Long,
     val token: LeadershipToken?,
     val stopReason: String?,
+    val storageId: String? = null,
 )
 data class FreezeRequest(val bootId: String, val sequence: Long)
 data class PromoteRequest(

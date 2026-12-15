@@ -9,6 +9,7 @@ class ManagedNodeState(
     private val clock: MonotonicClock = MonotonicClock.SYSTEM,
     private val history: () -> HistorySnapshot? = { null },
     private val appliedPosition: () -> WalPosition? = { history()?.durablePosition },
+    private val storageId: String? = null,
 ) : MutationAuthority {
     val bootId: String = UUID.randomUUID().toString()
     private var mode = NodeMode.FENCED
@@ -27,7 +28,7 @@ class ManagedNodeState(
         val snapshot = history()
         return ManagedNodeStatus(mode, bootId, sequence, generation, snapshot, appliedPosition(),
             upstream, if (mode == NodeMode.PRIMARY) maxOf(0, (deadline - clock.nowNanos()) / 1_000_000) else 0,
-            token, reason)
+            token, reason, storageId)
     }
 
     @Synchronized override fun check(generation: Long) {
@@ -42,21 +43,22 @@ class ManagedNodeState(
         generation
     }
 
-    @Synchronized fun activate(request: PromoteRequest) = command(request.bootId, request.sequence, request) {
+    @Synchronized fun activate(request: PromoteRequest, commandDeadlineNanos: Long? = null) = command(request.bootId, request.sequence, request) {
         expire()
         requireControl(mode == NodeMode.FENCED && reason == "frozen", "Must freeze before promotion")
         requireControl(request.frozenGeneration == generation, "Stale frozen generation")
         validateGrant(request.grantMillis)
         requireControl(request.token.timelineId == request.timeline.id, "Token timeline mismatch")
+        val grantDeadline = deadlineFor(request.grantMillis, commandDeadlineNanos)
         mode = NodeMode.PRIMARY; token = request.token; reason = null
-        deadline = clock.nowNanos() + request.grantMillis * 1_000_000
+        deadline = grantDeadline
     }
 
-    @Synchronized fun renew(request: RenewRequest) = command(request.bootId, request.sequence, request) {
+    @Synchronized fun renew(request: RenewRequest, commandDeadlineNanos: Long? = null) = command(request.bootId, request.sequence, request) {
         expire()
         requireControl(mode == NodeMode.PRIMARY && token == request.token, "Tenure is not renewable")
         validateGrant(request.grantMillis)
-        deadline = clock.nowNanos() + request.grantMillis * 1_000_000
+        deadline = deadlineFor(request.grantMillis, commandDeadlineNanos)
     }
 
     @Synchronized fun fence(request: FenceRequest) = command(request.bootId, request.sequence, request) {
@@ -95,6 +97,12 @@ class ManagedNodeState(
         }
     }
     private fun validateGrant(millis: Long) = requireControl(millis in 1..10000, "Invalid finite grant")
+    private fun deadlineFor(millis: Long, commandDeadlineNanos: Long?): Long {
+        val now = clock.nowNanos()
+        val remaining = commandDeadlineNanos?.minus(now) ?: (millis * 1_000_000)
+        requireControl(remaining > 0, "Control grant budget expired during processing")
+        return now + minOf(millis * 1_000_000, remaining)
+    }
     private fun requireControl(condition: Boolean, message: String) { if (!condition) throw ControlConflict(message) }
 
     @Suppress("UNCHECKED_CAST")

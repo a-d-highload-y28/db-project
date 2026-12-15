@@ -42,6 +42,7 @@ class PersistentWal private constructor(
     override fun close() = queue.close()
     override fun history(): HistorySnapshot? = store.history.load()?.copy(durablePosition = store.tip())
     override fun appliedPosition(): WalPosition? = applied
+    fun storageId(): String = store.history.storageId()
     override suspend fun getRecord(lsn: Long): ReplicatedWalRecord? = withContext(Dispatchers.IO) { store.log.getRecord(lsn) }
     override suspend fun barrier(): WalPosition? = queue.serialized { store.tip() }.await()
     override suspend fun installTimeline(clusterId: String, definition: TimelineDefinition, joined: Boolean) {

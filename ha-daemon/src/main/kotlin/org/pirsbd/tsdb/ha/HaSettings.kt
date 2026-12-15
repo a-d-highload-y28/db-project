@@ -40,9 +40,19 @@ internal fun validateEndpoint(address: String, scheme: String): URI = URI(addres
 enum class LeaderPhase { PROMOTING, READY }
 data class LeaderRecord(val nodeId: String, val httpAddress: String, val replicationAddress: String, val timelineId: String, val phase: LeaderPhase)
 data class ClusterView(val clusterId: String, val initialized: Boolean, val head: String?, val headRevision: Long?,
-    val timelines: List<TimelineDefinition>, val leader: LeaderRecord?)
+    val timelines: List<TimelineDefinition>, val leader: LeaderRecord?, val bootstrapIntent: BootstrapIntent? = null)
+data class BootstrapIntent(val storageId: String, val nodeId: String, val rootTimelineId: String, val completed: Boolean)
+data class ClusterInitialization(val clusterId: String, val bootstrapIntent: BootstrapIntent)
 data class LeadershipClaim(val token: LeadershipToken, val confirmationStartedNanos: Long, val confirmedTtlMillis: Long)
-data class MemberStatus(val nodeId: String, val bootId: String, val mode: NodeMode, val history: HistorySnapshot?)
+data class MemberStatus(val nodeId: String, val bootId: String, val mode: NodeMode, val history: HistorySnapshot?, val storageId: String? = null)
+
+internal fun canRecoverBootstrap(member: MemberStatus, view: ClusterView, settings: HaSettings): Boolean {
+    val intent = view.bootstrapIntent ?: return false
+    return !intent.completed && view.initialized && view.head == intent.rootTimelineId &&
+        member.history == null && member.mode != NodeMode.DIVERGED &&
+        member.nodeId == settings.bootstrapNodeId && member.nodeId == intent.nodeId &&
+        member.storageId != null && member.storageId == intent.storageId
+}
 
 interface Coordinator : AutoCloseable {
     suspend fun readView(): ClusterView
