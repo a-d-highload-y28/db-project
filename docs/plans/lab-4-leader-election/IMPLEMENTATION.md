@@ -2,8 +2,23 @@
 
 Implemented on `feat/lab-4-leader-election` in
 `/home/azat/.local/share/opencode/worktree/957ef7/lab-4-leader-election`.
-The original checkout's supplied working files were preserved unchanged.
-No merge or push was performed.
+The original checkout's supplied working files were preserved unchanged during
+implementation. The user subsequently authorized a local merge into `lab-4-v2`;
+it was fast-forwarded to the implementation history. No push was performed.
+
+The original 109 changed/untracked files exactly matched baseline commit
+`0872449`, already present in the implementation history. Before merging, an
+additional verified backup was retained as Git stash
+`04c9b4e3f9e7add7f88b48b637d4795ba0fff0c1`
+(`pre-ha-merge-lab-4-v2-20261215`). It was not reapplied because those changes
+were already included in the fast-forwarded history.
+
+Post-merge verification on the original Windows-mounted checkout reproduced a
+test-fixture timeout: cold Jackson serialization inside the fake HTTP server
+took 6.5 seconds, exceeding the real client's two-second deadline. Preparing the
+fixture response before starting the listener fixed the focused test without
+changing production timeout or authority behavior. The full merged
+`./gradlew test --rerun-tasks` passed: 224 tests, zero failures or skips.
 
 ## Delivered
 
