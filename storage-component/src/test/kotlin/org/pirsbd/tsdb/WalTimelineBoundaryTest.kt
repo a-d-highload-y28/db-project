@@ -17,6 +17,21 @@ class WalTimelineBoundaryTest {
     private val cluster = UUID.randomUUID().toString()
     private val root = TimelineDefinition(UUID.randomUUID().toString(), null, -1)
 
+    @Test fun `crash boundary before first child batch recovers the inherited durable tip`(): Unit = runBlocking {
+        val child = TimelineDefinition(UUID.randomUUID().toString(), root.id, 0)
+        PersistentWal(directory).use { wal ->
+            wal.installTimeline(cluster, root, true)
+            wal.submit(FlushEntry(1)) { _, _ -> }.await()
+            wal.installTimeline(cluster, child, true)
+        }
+        PersistentWal(directory).use { wal ->
+            assertEquals(child.id, wal.history()!!.activeTimelineId)
+            assertEquals(WalPosition(root.id, 0), wal.history()!!.durablePosition)
+            assertEquals(1, wal.submit(FlushEntry(2)) { _, _ -> }.await())
+            assertEquals(child.id, wal.getRecord(1)!!.identity.timelineId)
+        }
+    }
+
     @Test fun `timeline install is serialized after a complete batch`() = runBlocking {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)

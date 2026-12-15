@@ -14,7 +14,7 @@ class HaManagedConfiguration {
     @Bean fun managedNodeState(wal: Wal): ManagedNodeState {
         val disk = wal as PersistentWal
         require(disk.history() != null || runBlocking { disk.getAt(0) == null }) { "Managed mode requires fresh or managed WAL" }
-        return ManagedNodeState(history = disk::history).also { state ->
+        return ManagedNodeState(history = disk::history, appliedPosition = disk::appliedPosition).also { state ->
             disk.bindAuthority(state) { state.status().generation }
         }
     }

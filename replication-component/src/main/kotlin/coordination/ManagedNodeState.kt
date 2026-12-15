@@ -8,6 +8,7 @@ import java.util.UUID
 class ManagedNodeState(
     private val clock: MonotonicClock = MonotonicClock.SYSTEM,
     private val history: () -> HistorySnapshot? = { null },
+    private val appliedPosition: () -> WalPosition? = { history()?.durablePosition },
 ) : MutationAuthority {
     val bootId: String = UUID.randomUUID().toString()
     private var mode = NodeMode.FENCED
@@ -24,7 +25,7 @@ class ManagedNodeState(
         expire()
         if (history()?.quarantined == true) mode = NodeMode.DIVERGED
         val snapshot = history()
-        return ManagedNodeStatus(mode, bootId, sequence, generation, snapshot, snapshot?.durablePosition,
+        return ManagedNodeStatus(mode, bootId, sequence, generation, snapshot, appliedPosition(),
             upstream, if (mode == NodeMode.PRIMARY) maxOf(0, (deadline - clock.nowNanos()) / 1_000_000) else 0,
             token, reason)
     }

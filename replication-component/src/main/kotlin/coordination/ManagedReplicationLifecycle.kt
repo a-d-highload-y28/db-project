@@ -111,7 +111,7 @@ class ManagedReplicationLifecycle(
                         next++; outstanding = false
                         adopt(history)
                         val tip = wal.history()?.durablePosition
-                        requests.send(ReplicationRequestDto.Progress(tip, tip).toProto())
+                        requests.send(ReplicationRequestDto.Progress(tip, wal.appliedPosition()).toProto())
                         pull()
                     }
                     else -> throw IllegalArgumentException("Invalid managed response")
@@ -126,9 +126,11 @@ class ManagedReplicationLifecycle(
     private suspend fun adopt(history: HistorySnapshot) {
         val definitions = history.timelines.associateBy { it.id }
         val path = generateSequence(definitions.getValue(history.activeTimelineId)) { it.parentId?.let(definitions::get) }.toList().asReversed()
-        for (definition in path) {
+        val activeIndex = path.indexOfFirst { it.id == wal.history()?.activeTimelineId }
+        for ((index, definition) in path.withIndex()) {
+            if (index <= activeIndex) continue
             val local = wal.history()
-            if (local == null || (local.activeTimelineId == definition.parentId &&
+            if (local == null || (local.timelines.any { it.id == definition.parentId } &&
                     (local.durablePosition?.lsn ?: -1) == definition.forkAfterLsn)) {
                 wal.installTimeline(history.clusterId, definition, true)
             }

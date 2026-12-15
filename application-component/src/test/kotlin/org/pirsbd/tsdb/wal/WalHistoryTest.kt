@@ -58,4 +58,12 @@ class WalHistoryTest {
             classifyHistory(h(t1, 999, root), h(t1, 999, TimelineDefinition(t1, t2, 0)))
         }
     }
+
+    @Test fun `durable position must identify the actual inherited timeline`() {
+        val child = TimelineDefinition(t2, t1, 1000)
+        assertFailsWith<IllegalArgumentException> { validateHistory(h(t2, 990, root, child)) }
+        assertFailsWith<IllegalArgumentException> {
+            validateHistory(h(t2, 1001, root, child).copy(durablePosition = WalPosition(t1, 1001)))
+        }
+    }
 }

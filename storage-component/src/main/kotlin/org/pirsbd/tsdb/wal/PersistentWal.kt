@@ -17,6 +17,7 @@ class PersistentWal private constructor(
     onFatalFailure: (Throwable) -> Unit,
 ) : ManagedWal {
     private val queue = QueuedWal(store, afterApply, onFatalFailure)
+    @Volatile private var applied: WalPosition? = store.tip()
     constructor(
         directory: Path,
         afterApply: suspend (Long) -> Unit = {},
@@ -33,10 +34,14 @@ class PersistentWal private constructor(
     internal fun replay(apply: (WalRecord) -> Unit) = store.log.replay(apply)
     fun bindAuthority(authority: replication.coordination.MutationAuthority, generation: () -> Long) =
         queue.bindAuthority(authority, generation)
-    override fun submit(prepare: () -> List<WalEntry>, apply: (WalEntry, Long) -> Unit) = queue.submit(prepare, apply)
+    override fun submit(prepare: () -> List<WalEntry>, apply: (WalEntry, Long) -> Unit) = queue.submit(prepare) { entry, lsn ->
+        apply(entry, lsn)
+        store.log.identityAt(lsn)?.let { applied = WalPosition(it.timelineId, lsn) }
+    }
     override suspend fun getAt(lsn: Long): WalEntry? = queue.getAt(lsn)
     override fun close() = queue.close()
     override fun history(): HistorySnapshot? = store.history.load()?.copy(durablePosition = store.tip())
+    override fun appliedPosition(): WalPosition? = applied
     override suspend fun getRecord(lsn: Long): ReplicatedWalRecord? = withContext(Dispatchers.IO) { store.log.getRecord(lsn) }
     override suspend fun barrier(): WalPosition? = queue.serialized { store.tip() }.await()
     override suspend fun installTimeline(clusterId: String, definition: TimelineDefinition, joined: Boolean) {
@@ -45,7 +50,9 @@ class PersistentWal private constructor(
             val old = history()
             if (old != null && old.activeTimelineId != definition.id) {
                 require(definition.forkAfterLsn == store.log.nextLsn - 1) { "Timeline must be installed at the durable boundary" }
-                require(definition.parentId == promotionParent(old)) { "Wrong promotion parent" }
+                val candidate = old.copy(activeTimelineId = definition.id,
+                    timelines = (old.timelines + definition).distinct())
+                require(classifyHistory(old, candidate) == HistoryRelation.MATCHED) { "Timeline would replace existing history" }
             }
             store.history.install(clusterId, definition, joined)
         }.await()
@@ -58,6 +65,7 @@ class PersistentWal private constructor(
             require(record.identity == WalIdentity(history.clusterId, timelineAt(history, record.lsn))) { "Wrong WAL identity" }
             val lsn = store.log.append(listOf(record.entry), record.identity)
             apply(record.entry, lsn)
+            applied = WalPosition(record.identity.timelineId, lsn)
             lsn
         }
     override suspend fun quarantine(reason: String) { queue.serialized { store.history.quarantine(reason) }.await() }

@@ -103,8 +103,10 @@ class HaLoop(
     /** Compare paths at the actual local tip, not maximum numeric LSN among members. */
     private fun relation(local: HistorySnapshot, view: ClusterView): HistoryRelation {
         val head = view.head ?: return HistoryRelation.UNKNOWN
-        return classifyHistory(local, HistorySnapshot(view.clusterId, head, view.timelines,
-            local.durablePosition, true, false))
+        val authoritative = HistorySnapshot(view.clusterId, head, view.timelines, null, true, false)
+        val tip = local.durablePosition?.lsn
+        return classifyHistory(local, authoritative.copy(durablePosition =
+            tip?.let { WalPosition(timelineAt(authoritative, it), it) }))
     }
     private suspend fun fence(reason: String) {
         val status = db.status()

@@ -40,7 +40,10 @@ fun validateHistory(history: HistorySnapshot) {
             current = parent
         }
     }
-    history.durablePosition?.let { requireUuid(it.timelineId); require(it.lsn >= 0) }
+    history.durablePosition?.let {
+        requireUuid(it.timelineId); require(it.lsn >= 0)
+        if (complete(history)) require(it.timelineId == resolveTimeline(history, it.lsn)) { "Durable tip is not on active ancestry" }
+    }
 }
 
 private fun complete(history: HistorySnapshot): Boolean {
@@ -54,6 +57,10 @@ private fun complete(history: HistorySnapshot): Boolean {
 fun timelineAt(history: HistorySnapshot, lsn: Long): String {
     require(lsn >= -1)
     validateHistory(history)
+    return resolveTimeline(history, lsn)
+}
+
+private fun resolveTimeline(history: HistorySnapshot, lsn: Long): String {
     val definitions = history.timelines.associateBy { it.id }
     var current = requireNotNull(definitions[history.activeTimelineId]) { "Missing active timeline" }
     while (current.parentId != null && lsn <= current.forkAfterLsn) {
