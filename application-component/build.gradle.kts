@@ -17,7 +17,11 @@ dependencies {
     implementation("org.springframework.boot:spring-boot")
     implementation("org.springframework.boot:spring-boot-autoconfigure")
     implementation("jakarta.annotation:jakarta.annotation-api")
+    testImplementation(kotlin("test-junit5"))
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
+
+tasks.withType<Test> { useJUnitPlatform() }
 
 kotlin {
     jvmToolchain(21)
