@@ -1,6 +1,32 @@
 server:
   port: ${SERVER_PORT:8080}
 
+spring:
+  grpc:
+    server:
+      port: 9090
+      keepalive:
+        time: ${tsdb.replication.keepalive.interval}
+        timeout: ${tsdb.replication.keepalive.timeout}
+        permit:
+          time: ${tsdb.replication.keepalive.interval}
+          without-calls: false
+
 tsdb:
+  ha:
+    enabled: ${TSDB_HA_ENABLED:false}
+    control-token: ${TSDB_HA_CONTROL_TOKEN:}
   config:
     directory: ${DB_DIRECTORY:/var/lib/tsdb}
+  replication:
+    role: ${TSDB_ROLE:primary}
+    primary-host: ${TSDB_PRIMARY_HOST:primary}
+    primary-port: ${TSDB_PRIMARY_PORT:9090}
+    keepalive:
+      interval: ${TSDB_KEEPALIVE_TIME:60s}
+      timeout: ${TSDB_KEEPALIVE_TIMEOUT:20s}
+    startup:
+      initial-backoff: ${TSDB_RETRY_INITIAL_BACKOFF:3s}
+      max-backoff: ${TSDB_RETRY_MAX_BACKOFF:15s}
+      max-attempts: ${TSDB_RETRY_MAX_ATTEMPTS:5}
+      attach-timeout: ${TSDB_REPLICATION_ATTACH_TIMEOUT:10s}

@@ -1,12 +1,16 @@
 package org.pirsbd.tsdb.web.service
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.springframework.stereotype.Component
+import db.provider.DbInstanceProvider
+import org.pirsbd.tsdb.wal.mem.FlushEntry
+import org.springframework.stereotype.Service
 
-@Component
-class DbDebugService(private val dbProvider: DbProvider) {
-    suspend fun flush() = withContext(Dispatchers.IO) {
-        dbProvider.db.flush()
+@Service
+class DbDebugService(
+    private val dbProvider: DbInstanceProvider,
+    private val access: DataAccess,
+) {
+    suspend fun flush() {
+        access.requireWrite()
+        dbProvider.db.appender().use { it.append(FlushEntry(Long.MAX_VALUE)) }
     }
 }

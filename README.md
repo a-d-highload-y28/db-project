@@ -61,6 +61,113 @@ xxd -l 16 demo-data/*/index        # magic 0xBAAAD700
 ls -R demo-data/                   # блоки на месте, .tmp не осталось
 ```
 
+## Лаба 4: standalone и etcd HA PoC
+
+`TSDB_HA_ENABLED=false` (по умолчанию) — независимая локальная БД: чтение,
+запись, delete и flush без репликации, daemon, etcd или leadership grant.
+Старый `TSDB_ROLE` не включает репликацию.
+
+```bash
+docker compose -p tsdb-standalone-poc up --build -d
+curl -fsS -X PUT localhost:8080/cpu -H 'Content-Type: application/json' -d '{"at":10,"value":1.0}'
+curl -fsS -X POST localhost:8080/cpu/query -H 'Content-Type: application/json' -d '{"from":0,"to":30}'
+docker compose -p tsdb-standalone-poc down
+```
+
+### HA: запуск с новыми томами
+
+Топология: две БД с отдельными Kotlin daemon и три etcd 3.5.17.
+Только A инициализирует отсутствующий кластер. Daemon не имеет доступа к файлам
+БД или Docker socket; только он обращается к etcd. Используйте отдельное новое
+имя Compose-проекта, не тома от standalone/старой репликации.
+
+До первой попытки bootstrap БД fsync-сохраняет identity тома в `wal/node-id`.
+Постоянный initialization record в etcd связывает pending root с этим identity
+и node A. Если первая установка root не завершилась, только тот же том может
+восстановить pending bootstrap после рестарта; другой пустой том — не может.
+Первый READY атомарно закрывает этот recovery-путь навсегда. Writable tenure
+не восстанавливается: узел с уже установленной history проходит новую promotion.
+
+```bash
+export HA_A_TOKEN="$(openssl rand -hex 32)"
+export HA_B_TOKEN="$(openssl rand -hex 32)"
+docker compose -p tsdb-ha-poc -f compose.ha.yaml config -q
+docker compose -p tsdb-ha-poc -f compose.ha.yaml up --build -d
+python3 scripts/ha-poc-smoke.py --project tsdb-ha-poc
+```
+
+Сохраните pair secrets в защищённом окружении перед перезапуском. Не публикуйте
+вывод `docker compose config` без `-q`: он содержит секреты. HTTP: 8080/8081;
+etcd test ports 23790–23792 привязаны к loopback. `TSDB_A_HTTP_PORT`,
+`TSDB_B_HTTP_PORT`, `ETCD_1_TEST_PORT`… позволяют избежать конфликтов портов.
+Это доверенная локальная демонстрационная сеть, не безопасное развёртывание:
+etcd/gRPC без TLS/auth, обычный data API открыт; не выставляйте её в интернет.
+
+### Discovery, роли и control API
+
+`GET /replication/status` показывает роль, boot ID, history, durable/applied
+position, token, grant и причину остановки без pair secret. Найдите leased
+`/tsdb/<cluster-id>/leader` через etcdctl: только `phase=READY` вместе с живым
+PRIMARY grant означает текущего писателя. Smoke script делает это автоматически.
+Клиент сам отправляет запись на этот HTTP адрес; write proxy отсутствует.
+После смены tenure timeline ID меняется, после обычного heartbeat/flush — нет.
+
+`/internal/ha/status` и POST `freeze`, `promote`, `renew`, `follow`, `fence`,
+`diverge` требуют `X-TSDB-HA-Token` соответствующей пары. Команды привязаны
+к boot ID и sequence; точный повтор не продлевает grant. Неверный secret → 401,
+устаревшая/конфликтующая команда → 409.
+
+HA стартует FENCED. PRIMARY пишет только с локальным grant; здоровый подключённый
+FOLLOWER читает потенциально устаревшие данные и отвергает изменения с 405.
+Отключённый follower, FENCED и DIVERGED возвращают 503 на data API; status доступен.
+Потеря HA никогда не превращает узел в writable standalone.
+После потери транспорта совместимый follower переподключается с backoff
+3/6/12/15 секунд, включая восстановленный непустой WAL.
+
+### Гарантии и границы
+
+WAL внутри БД задаёт порядок и локальную durability; запись fsync до применения,
+при рестарте WAL воспроизводится и строит block views заново. Managed v2 хранит
+cluster/timeline identity каждого batch и атомарный fsynced `wal/history.json`.
+Receipt ACK не является durable replica ACK. Репликация асинхронна:
+при failover подтверждённые только старым primary записи могут быть потеряны.
+Несовместимый старый suffix не обрезается: узел навсегда становится DIVERGED.
+
+etcd lease 30 s, reconcile 5 s, RPC timeout 2 s, safety margin 5 s,
+DB grant не более 10 s. Умерший daemon не позволяет обычно работающей БД
+писать бесконечно. Это cooperative self-fencing, **не production watchdog**:
+произвольные паузы процесса, неограниченные задержки доставки и in-flight
+записи вне гарантии; уже записанный abandoned suffix не отменяется.
+Ожидание control mutex/WAL/fsync расходует grant с момента приёма команды
+БД; медленная установка timeline не начинает новый полный grant. Если
+daemon не может подтвердить локальный fence/drain, он прекращает renew, но
+не освобождает leader key раньше естественного истечения lease.
+Потеря etcd quorum закрывает запись. Нет rewind/repair/reseed, multi-writer,
+общего freshest-replica алгоритма или zero-data-loss обещания.
+Два DB-контейнера демонстрируют единственного surviving replica-кандидата,
+а не независимые физические failure domains.
+
+### Проверки и восстановление
+
+```bash
+./gradlew test
+ETCD_ENDPOINTS=http://127.0.0.1:23790,http://127.0.0.1:23791,http://127.0.0.1:23792 ./gradlew :ha-daemon:etcdIntegrationTest
+python3 scripts/ha-poc-smoke.py --project tsdb-ha-poc
+python3 scripts/ha-poc-faults.py --project tsdb-ha-poc
+```
+
+Fault script предназначен **только для выделенного PoC-проекта**, останавливает
+его контейнеры и временно разрывает сети; финальный divergence-сценарий оставляет
+один узел в DIVERGED. Логи содержат tokens/histories/boot IDs/grants, но не secrets.
+Для остановки без удаления данных: `docker compose -p tsdb-ha-poc -f compose.ha.yaml down`.
+
+Автоматического unquarantine API нет. Оператор должен явно остановить daemon/БД
+повреждённой пары, проверить имя **только её** data volume через
+`docker inspect <db-container>` и пересоздать этот конкретный том. Не удаляйте
+здоровый primary или etcd volumes; никаких широких cleanup-команд не требуется.
+Вернувшийся пустой узел сначала должен присоединиться к READY primary, а не
+инициализировать новый кластер.
+
 ## Структура
 
 ```
@@ -83,12 +190,11 @@ src/main/kotlin/org/pirsbd/tsdb/
 
 ## Чего нет, сознательно
 
-WAL и crash-recovery, компакция блоков, сжатие (XOR, дельты, LZ4), mmap, матчеры
+Компакция блоков, сжатие (XOR, дельты, LZ4), mmap, матчеры
 кроме `=`. Обоснование в разделе 2 спеки.
 
-Durability: `close()` и `Ctrl+C` сбрасывают Head в блок, данные переживают рестарт.
-При `kill -9` несброшенный Head теряется, потому что журнала для переигрывания нет.
-WAL отложен на лабу 4, где он нужен для репликации.
+HTTP сервер использует persistent WAL с fsync и recovery. Локальное storage demo
+по умолчанию использует in-memory WAL и сохраняет Head при штатном закрытии.
 
 ## Статус по лабам
 

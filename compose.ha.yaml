@@ -1,0 +1,116 @@
+x-etcd: &etcd
+  image: quay.io/coreos/etcd:v3.5.17
+  entrypoint: ["/usr/local/bin/etcd"]
+  environment: &etcd-env
+    ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+    ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
+    ETCD_INITIAL_CLUSTER: etcd-1=http://etcd-1:2380,etcd-2=http://etcd-2:2380,etcd-3=http://etcd-3:2380
+    ETCD_INITIAL_CLUSTER_TOKEN: tsdb-ha-lab4
+    ETCD_INITIAL_CLUSTER_STATE: new
+    ETCD_DATA_DIR: /etcd-data
+  networks: [etcd-peers, control-a, control-b]
+  healthcheck:
+    test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+    interval: 2s
+    timeout: 2s
+    retries: 60
+
+x-db: &db
+  image: lab4-tsdb-ha:local
+  build: .
+  environment: &db-env
+    TSDB_HA_ENABLED: "true"
+    TSDB_KEEPALIVE_TIME: 10s
+    TSDB_KEEPALIVE_TIMEOUT: 2s
+  healthcheck:
+    test: ["CMD", "bash", "-c", ": >/dev/tcp/127.0.0.1/8080"]
+    interval: 2s
+    timeout: 1s
+    retries: 60
+
+x-daemon: &daemon
+  image: lab4-tsdb-ha-daemon:local
+  build:
+    context: .
+    dockerfile: Dockerfile.ha-daemon
+  environment: &daemon-env
+    TSDB_CLUSTER_ID: ${TSDB_CLUSTER_ID:-10000000-0000-0000-0000-000000000001}
+    TSDB_BOOTSTRAP_NODE_ID: 10000000-0000-0000-0000-00000000000a
+    ETCD_ENDPOINTS: http://etcd-1:2379,http://etcd-2:2379,http://etcd-3:2379
+
+services:
+  etcd-1:
+    <<: *etcd
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd-1
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd-1:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd-1:2380
+    ports: ["127.0.0.1:${ETCD_1_TEST_PORT:-23790}:2379"]
+    volumes: [etcd-1-data:/etcd-data]
+  etcd-2:
+    <<: *etcd
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd-2
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd-2:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd-2:2380
+    ports: ["127.0.0.1:${ETCD_2_TEST_PORT:-23791}:2379"]
+    volumes: [etcd-2-data:/etcd-data]
+  etcd-3:
+    <<: *etcd
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd-3
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd-3:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd-3:2380
+    ports: ["127.0.0.1:${ETCD_3_TEST_PORT:-23792}:2379"]
+    volumes: [etcd-3-data:/etcd-data]
+  db-a:
+    <<: *db
+    environment:
+      <<: *db-env
+      TSDB_HA_CONTROL_TOKEN: ${HA_A_TOKEN:?Set HA_A_TOKEN for the A pair}
+    ports: ["${TSDB_A_HTTP_PORT:-8080}:8080"]
+    volumes: [db-a-data:/var/lib/tsdb]
+    networks: [pair-a, replication]
+  db-b:
+    <<: *db
+    environment:
+      <<: *db-env
+      TSDB_HA_CONTROL_TOKEN: ${HA_B_TOKEN:?Set HA_B_TOKEN for the B pair}
+    ports: ["${TSDB_B_HTTP_PORT:-8081}:8080"]
+    volumes: [db-b-data:/var/lib/tsdb]
+    networks: [pair-b, replication]
+  ha-a:
+    <<: *daemon
+    environment:
+      <<: *daemon-env
+      TSDB_NODE_ID: 10000000-0000-0000-0000-00000000000a
+      TSDB_DB_HTTP_ADDRESS: http://db-a:8080
+      TSDB_DB_REPLICATION_ADDRESS: grpc://db-a:9090
+      TSDB_HA_CONTROL_TOKEN: ${HA_A_TOKEN:?Set HA_A_TOKEN for the A pair}
+    networks: [pair-a, control-a, replication]
+  ha-b:
+    <<: *daemon
+    environment:
+      <<: *daemon-env
+      TSDB_NODE_ID: 10000000-0000-0000-0000-00000000000b
+      TSDB_DB_HTTP_ADDRESS: http://db-b:8080
+      TSDB_DB_REPLICATION_ADDRESS: grpc://db-b:9090
+      TSDB_HA_CONTROL_TOKEN: ${HA_B_TOKEN:?Set HA_B_TOKEN for the B pair}
+    networks: [pair-b, control-b, replication]
+
+networks:
+  etcd-peers:
+  pair-a:
+  pair-b:
+  control-a:
+  control-b:
+  replication:
+volumes:
+  etcd-1-data:
+  etcd-2-data:
+  etcd-3-data:
+  db-a-data:
+  db-b-data:

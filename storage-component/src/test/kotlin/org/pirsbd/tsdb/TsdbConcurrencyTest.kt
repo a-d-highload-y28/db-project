@@ -1,5 +1,6 @@
 package org.pirsbd.tsdb
 
+import kotlinx.coroutines.runBlocking
 import org.pirsbd.tsdb.TestLabels.drain
 import org.pirsbd.tsdb.TestLabels.metric
 import org.pirsbd.tsdb.api.TimeRange
@@ -122,14 +123,14 @@ class TsdbConcurrencyTest {
         }
     }
 
-    private fun runParallel(body: (Int) -> Unit) {
+    private fun runParallel(body: suspend (Int) -> Unit) {
         val pool = Executors.newFixedThreadPool(threads)
         val failure = AtomicReference<Throwable?>(null)
         val latch = CountDownLatch(threads)
         for (thread in 0 until threads) {
             pool.submit {
                 try {
-                    body(thread)
+                    runBlocking { body(thread) }
                 } catch (t: Throwable) {
                     failure.set(t)
                 } finally {

@@ -1,5 +1,6 @@
 package org.pirsbd.tsdb
 
+import kotlinx.coroutines.runBlocking
 import org.pirsbd.tsdb.TestLabels.drain
 import org.pirsbd.tsdb.TestLabels.metric
 import org.pirsbd.tsdb.api.Matcher
@@ -23,7 +24,7 @@ class TsdbEndToEndTest {
 
     private fun tempDir(): Path = Files.createTempDirectory("tsdb-e2e")
 
-    private fun TSDB.put(vararg samples: Triple<String, Long, Double>) {
+    private fun TSDB.put(vararg samples: Triple<String, Long, Double>) = runBlocking {
         appender().use { appender ->
             for ((name, timestamp, value) in samples) appender.add(metric(name), timestamp, value)
             appender.commit()

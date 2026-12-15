@@ -6,6 +6,7 @@ import org.pirsbd.tsdb.api.Sample
 import org.pirsbd.tsdb.api.TimeRange
 import org.pirsbd.tsdb.api.impl.LabelsOrder
 import org.pirsbd.tsdb.head.memseries.MemorySeries
+import org.pirsbd.tsdb.head.models.EmptySeriesAppendResult
 import org.pirsbd.tsdb.head.stripe.Stripe
 import org.pirsbd.tsdb.index.SeriesRef
 import java.util.TreeMap
@@ -40,12 +41,37 @@ internal class MemoryChunk(stripeSize: Int) {
         postingList.append(labels, ref)
     }
 
+    // Пытается вставить пустую серию, возвращает реф, и была ли она уже.
+    fun appendSeries(labels: Labels): EmptySeriesAppendResult {
+        val existing = stripe.queryByLabels(listOf(labels))[labels]
+        if (existing != null) {
+            return EmptySeriesAppendResult(existing.ref, existing = true)
+        }
+
+        val ref = SeriesRef(sequence.getId())
+        val series = MemorySeries(ref, labels)
+
+        val raced = stripe.appendSeriesOrGet(series, ref)
+        if (raced != null) {
+            return EmptySeriesAppendResult(raced.ref, existing = true)
+        }
+
+        postingList.append(labels, ref)
+        return EmptySeriesAppendResult(ref, existing = false)
+    }
+
     fun seriesCount(): Int = postingList.query(emptyList()).size
 
     fun delete(matchers: List<Matcher>, range: TimeRange) {
         for (ref in postingList.query(matchers)) {
             tombstones.append(ref, range)
         }
+    }
+
+    fun delete(labels: Labels, range: TimeRange) {
+        val matchers = labels.map { x -> Matcher.Equals(x.name, x.value) }.toList()
+
+        delete(matchers, range)
     }
 
     /** Результат отсортирован по Labels: это часть контракта SeriesSource. */
@@ -65,6 +91,13 @@ internal class MemoryChunk(stripeSize: Int) {
             if (samples.isNotEmpty()) result[series.labels] = samples
         }
         return result
+    }
+
+    fun isExists(labels: Labels) : Boolean {
+        val matchers = labels.map { x -> Matcher.Equals(x.name, x.value) }.toList()
+        val refs = postingList.query(matchers)
+
+        return refs.isNotEmpty()
     }
 
     /**
@@ -158,6 +191,7 @@ internal class MemoryChunk(stripeSize: Int) {
                     result.add(sample)
                     sampleIndex++
                 }
+
                 else -> sampleIndex++
             }
         }

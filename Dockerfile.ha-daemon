@@ -1,0 +1,9 @@
+FROM gradle:9.6.0-jdk21 AS build
+WORKDIR /workdir
+COPY . .
+RUN --mount=type=cache,target=/home/gradle/.gradle,sharing=locked gradle :ha-daemon:installDist --no-daemon
+
+FROM amazoncorretto:21-headless
+WORKDIR /app
+COPY --from=build /workdir/ha-daemon/build/install/ha-daemon /app
+ENTRYPOINT ["java", "-cp", "/app/lib/*", "org.pirsbd.tsdb.ha.HaDaemonKt"]
